@@ -362,35 +362,324 @@ export interface BackupRecord {
   label?: string
 }
 
-export async function getChatHistory(characterId: string): Promise<ChatMessage[]> {
-  const history = await dbGet<ChatMessage[]>(`silly_tavern_chat_${characterId}`)
-  return history || []
+const CHAT_SESSION_INDEX_PREFIX = 'silly_tavern_chat_index_'
+const CHAT_SESSION_MESSAGE_PREFIX = 'silly_tavern_chat_session_'
+const ACTIVE_CHAT_KEY_PREFIX = 'role_play_active_chat_'
+
+export interface ChatSessionMeta {
+  id: string
+  title: string
+  createdAt: number
+  updatedAt: number
+  messageCount: number
+  preview?: string
 }
 
-export async function saveChatHistory(characterId: string, messages: ChatMessage[]): Promise<void> {
-  await dbSet(`silly_tavern_chat_${characterId}`, messages)
+export interface ChatSessionDetail {
+  session: ChatSessionMeta
+  messages: ChatMessage[]
 }
 
-export async function clearChatHistory(characterId: string): Promise<void> {
-  await dbDelete(`silly_tavern_chat_${characterId}`)
+function chatSessionIndexKey(characterId: string): string {
+  return `${CHAT_SESSION_INDEX_PREFIX}${characterId}`
 }
 
-export async function exportChatHistory(characterId: string): Promise<string> {
-  const history = await getChatHistory(characterId)
+function chatSessionMessageKey(sessionId: string): string {
+  return `${CHAT_SESSION_MESSAGE_PREFIX}${sessionId}`
+}
+
+function legacyChatKey(characterId: string): string {
+  return `silly_tavern_chat_${characterId}`
+}
+
+function createSessionId(): string {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID()
+    }
+  } catch {}
+  return `chat-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+function buildChatPreview(messages: ChatMessage[]): string {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]
+    if (message.role === 'system') continue
+    const content = (message.content || '').replace(/\s+/g, ' ').trim()
+    if (content) return content.slice(0, 60)
+  }
+  return ''
+}
+
+function deriveChatTitle(messages: ChatMessage[]): string {
+  // 标题只取第一条用户消息，避免把开场白当成对话标题
+  const firstUser = messages.find(m => m.role === 'user' && (m.content || '').trim())
+  if (!firstUser) return ''
+  const title = (firstUser.content || '').replace(/\s+/g, ' ').trim()
+  return title.slice(0, 30)
+}
+
+export function getActiveChatSessionId(characterId: string): string {
+  try {
+    return localStorage.getItem(`${ACTIVE_CHAT_KEY_PREFIX}${characterId}`) || ''
+  } catch {
+    return ''
+  }
+}
+
+export function setActiveChatSessionId(characterId: string, sessionId: string): void {
+  try {
+    localStorage.setItem(`${ACTIVE_CHAT_KEY_PREFIX}${characterId}`, sessionId)
+  } catch {}
+}
+
+// 同一角色的会话初始化需要串行，避免并发时重复迁移民旧数据
+const chatSessionLocks = new Map<string, Promise<ChatSessionMeta[]>>()
+
+async function readChatSessionIndex(characterId: string): Promise<ChatSessionMeta[] | null> {
+  const index = await dbGet<ChatSessionMeta[]>(chatSessionIndexKey(characterId))
+  return Array.isArray(index) ? index : null
+}
+
+async function writeChatSessionIndex(characterId: string, sessions: ChatSessionMeta[]): Promise<void> {
+  await dbSet(chatSessionIndexKey(characterId), sessions)
+}
+
+/**
+ * 读取角色的全部会话。
+ * 首次访问时会把旧的「一个角色一个聊天记录」数据迁移成一个默认会话。
+ */
+export async function getChatSessions(characterId: string): Promise<ChatSessionMeta[]> {
+  const cached = await readChatSessionIndex(characterId)
+  if (cached) return [...cached].sort((a, b) => b.updatedAt - a.updatedAt)
+
+  const pending = chatSessionLocks.get(characterId)
+  if (pending) return pending
+
+  const task = (async () => {
+    const existing = await readChatSessionIndex(characterId)
+    if (existing) return [...existing].sort((a, b) => b.updatedAt - a.updatedAt)
+
+    const now = Date.now()
+    const legacyMessages = await dbGet<ChatMessage[]>(legacyChatKey(characterId))
+    const messages = Array.isArray(legacyMessages) ? legacyMessages : []
+    const session: ChatSessionMeta = {
+      id: createSessionId(),
+      title: deriveChatTitle(messages),
+      createdAt: now,
+      updatedAt: now,
+      messageCount: messages.length,
+      preview: buildChatPreview(messages)
+    }
+
+    await dbSet(chatSessionMessageKey(session.id), messages)
+    await writeChatSessionIndex(characterId, [session])
+    if (legacyMessages !== null) {
+      await dbDelete(legacyChatKey(characterId))
+    }
+    return [session]
+  })()
+
+  chatSessionLocks.set(characterId, task)
+  try {
+    return await task
+  } finally {
+    chatSessionLocks.delete(characterId)
+  }
+}
+
+export async function createChatSession(
+  characterId: string,
+  messages: ChatMessage[] = [],
+  title = ''
+): Promise<ChatSessionMeta> {
+  const sessions = await getChatSessions(characterId)
+  const now = Date.now()
+  const session: ChatSessionMeta = {
+    id: createSessionId(),
+    title: title || deriveChatTitle(messages),
+    createdAt: now,
+    updatedAt: now,
+    messageCount: messages.length,
+    preview: buildChatPreview(messages)
+  }
+
+  await dbSet(chatSessionMessageKey(session.id), messages.map(m => JSON.parse(JSON.stringify(m))))
+  await writeChatSessionIndex(characterId, [session, ...sessions])
+  setActiveChatSessionId(characterId, session.id)
+  return session
+}
+
+async function resolveChatSessionId(characterId: string, sessionId?: string): Promise<string> {
+  // 显式传入的会话 ID 直接可信（流式生成期间即使索引尚未刷新也要写回原会话）
+  if (sessionId) return sessionId
+
+  let sessions = await getChatSessions(characterId)
+  if (sessions.length === 0) {
+    await resetChatSessions(characterId)
+    sessions = await getChatSessions(characterId)
+  }
+  const savedActive = getActiveChatSessionId(characterId)
+  const active = sessions.some(s => s.id === savedActive) ? savedActive : ''
+  const resolved = active || sessions[0].id
+  if (resolved !== savedActive) setActiveChatSessionId(characterId, resolved)
+  return resolved
+}
+
+export async function getChatSession(characterId: string, sessionId: string): Promise<ChatSessionDetail | null> {
+  const sessions = await getChatSessions(characterId)
+  const session = sessions.find(s => s.id === sessionId)
+  if (!session) return null
+  const messages = await dbGet<ChatMessage[]>(chatSessionMessageKey(sessionId))
+  return { session, messages: Array.isArray(messages) ? messages : [] }
+}
+
+export async function getChatHistory(characterId: string, sessionId?: string): Promise<ChatMessage[]> {
+  const resolved = await resolveChatSessionId(characterId, sessionId)
+  const history = await dbGet<ChatMessage[]>(chatSessionMessageKey(resolved))
+  return Array.isArray(history) ? history : []
+}
+
+export async function saveChatHistory(characterId: string, messages: ChatMessage[], sessionId?: string): Promise<void> {
+  const resolved = await resolveChatSessionId(characterId, sessionId)
+  await dbSet(chatSessionMessageKey(resolved), messages)
+
+  const sessions = await getChatSessions(characterId)
+  const index = sessions.findIndex(s => s.id === resolved)
+  const now = Date.now()
+  if (index >= 0) {
+    const current = sessions[index]
+    sessions[index] = {
+      ...current,
+      title: current.title || deriveChatTitle(messages),
+      updatedAt: now,
+      messageCount: messages.length,
+      preview: buildChatPreview(messages)
+    }
+  } else {
+    sessions.unshift({
+      id: resolved,
+      title: deriveChatTitle(messages),
+      createdAt: now,
+      updatedAt: now,
+      messageCount: messages.length,
+      preview: buildChatPreview(messages)
+    })
+  }
+  await writeChatSessionIndex(characterId, sessions)
+}
+
+export async function clearChatHistory(characterId: string, sessionId?: string): Promise<void> {
+  await saveChatHistory(characterId, [], sessionId)
+}
+
+export async function renameChatSession(characterId: string, sessionId: string, title: string): Promise<void> {
+  const sessions = await getChatSessions(characterId)
+  const index = sessions.findIndex(s => s.id === sessionId)
+  if (index < 0) return
+  sessions[index] = { ...sessions[index], title: title.trim() }
+  await writeChatSessionIndex(characterId, sessions)
+}
+
+export async function duplicateChatSession(
+  characterId: string,
+  sessionId: string,
+  title?: string
+): Promise<ChatSessionMeta | null> {
+  const detail = await getChatSession(characterId, sessionId)
+  if (!detail) return null
+  const copyTitle = title !== undefined ? title : detail.session.title
+  return createChatSession(characterId, detail.messages.map(m => JSON.parse(JSON.stringify(m))), copyTitle)
+}
+
+export async function deleteChatSession(characterId: string, sessionId: string): Promise<ChatSessionMeta[]> {
+  const sessions = await getChatSessions(characterId)
+  const remaining = sessions.filter(s => s.id !== sessionId)
+  await dbDelete(chatSessionMessageKey(sessionId))
+  await writeChatSessionIndex(characterId, remaining)
+  if (getActiveChatSessionId(characterId) === sessionId) {
+    if (remaining.length > 0) {
+      setActiveChatSessionId(characterId, remaining[0].id)
+    } else {
+      try {
+        localStorage.removeItem(`${ACTIVE_CHAT_KEY_PREFIX}${characterId}`)
+      } catch {}
+    }
+  }
+  return remaining
+}
+
+export async function clearAllChatSessions(characterId: string): Promise<void> {
+  const sessions = await getChatSessions(characterId)
+  for (const session of sessions) {
+    await dbDelete(chatSessionMessageKey(session.id))
+  }
+  await dbDelete(chatSessionIndexKey(characterId))
+  await dbDelete(legacyChatKey(characterId))
+  try {
+    localStorage.removeItem(`${ACTIVE_CHAT_KEY_PREFIX}${characterId}`)
+  } catch {}
+}
+
+/** 清空角色的所有对话并重置为一个空白对话 */
+export async function resetChatSessions(
+  characterId: string,
+  messages: ChatMessage[] = []
+): Promise<ChatSessionMeta> {
+  const sessions = (await readChatSessionIndex(characterId)) || []
+  for (const session of sessions) {
+    await dbDelete(chatSessionMessageKey(session.id))
+  }
+  await dbDelete(legacyChatKey(characterId))
+
+  const now = Date.now()
+  const session: ChatSessionMeta = {
+    id: createSessionId(),
+    title: deriveChatTitle(messages),
+    createdAt: now,
+    updatedAt: now,
+    messageCount: messages.length,
+    preview: buildChatPreview(messages)
+  }
+  await dbSet(chatSessionMessageKey(session.id), messages.map(m => JSON.parse(JSON.stringify(m))))
+  await writeChatSessionIndex(characterId, [session])
+  setActiveChatSessionId(characterId, session.id)
+  return session
+}
+
+/** 角色 ID 变更时迁移会话索引（消息 key 使用全局唯一会话 ID，无需移动） */
+export async function migrateChatSessionStorage(oldId: string, newId: string): Promise<void> {
+  const oldLegacy = await dbGet<ChatMessage[]>(legacyChatKey(oldId))
+  if (oldLegacy !== null) {
+    const newLegacy = await dbGet<ChatMessage[]>(legacyChatKey(newId))
+    if (newLegacy === null) await dbSet(legacyChatKey(newId), oldLegacy)
+    await dbDelete(legacyChatKey(oldId))
+  }
+
+  const oldIndex = await readChatSessionIndex(oldId)
+  if (!oldIndex) return
+  const newIndex = (await readChatSessionIndex(newId)) || []
+  const merged = [...oldIndex, ...newIndex.filter(item => !oldIndex.some(o => o.id === item.id))]
+  await writeChatSessionIndex(newId, merged)
+  await dbDelete(chatSessionIndexKey(oldId))
+}
+
+export async function exportChatHistory(characterId: string, sessionId?: string): Promise<string> {
+  const history = await getChatHistory(characterId, sessionId)
   return history.map(msg => JSON.stringify(msg)).join('\n')
 }
 
-export async function exportChatHistoryAsText(characterId: string): Promise<string> {
-  const history = await getChatHistory(characterId)
+export async function exportChatHistoryAsText(characterId: string, sessionId?: string): Promise<string> {
+  const history = await getChatHistory(characterId, sessionId)
   return history.map(msg => msg.content).join('\n')
 }
 
-export async function importChatHistory(characterId: string, content: string): Promise<number> {
+export async function importChatHistory(characterId: string, content: string, sessionId?: string): Promise<number> {
   const lines = content.split('\n').filter(line => line.trim() !== '')
   const messages: ChatMessage[] = lines.map(line => JSON.parse(line))
 
   if (messages.length > 0) {
-    await saveChatHistory(characterId, messages)
+    await saveChatHistory(characterId, messages, sessionId)
   }
 
   return messages.length

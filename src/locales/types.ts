@@ -162,6 +162,39 @@ export interface ChatMessages {
   apiConfig: string
   historyTruncatedForSuggestions: string
   historyTruncatedForChat: string
+  sessions: {
+    title: string
+    subtitle: string
+    current: string
+    newSession: string
+    duplicate: string
+    duplicateCurrent: string
+    rename: string
+    renameTitle: string
+    renamePlaceholder: string
+    delete: string
+    deleteConfirm: string
+    manage: string
+    manageSessions: string
+    empty: string
+    untitled: string
+    switchFailed: string
+    duplicateSuccess: string
+    createSuccess: string
+    deleteSuccess: string
+    renameSuccess: string
+    messagesCount: string
+    updatedAt: string
+    streamingBlocked: string
+    defaultTitle: string
+    clearAll: string
+    clearAllConfirm: string
+    clearAllSuccess: string
+    copySuffix: string
+    switchTo: string
+    openList: string
+    noPreview: string
+  }
   menu: {
     newChat: string
     export: string
@@ -175,6 +208,9 @@ export interface ChatMessages {
     quickReplies: string
     sprites: string
     groupChat: string
+    stats: string
+    duplicateChat: string
+    manageChats: string
   }
 }
 

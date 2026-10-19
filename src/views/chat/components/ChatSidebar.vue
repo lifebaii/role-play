@@ -145,6 +145,61 @@
             暂无角色，点击上方导入按钮添加
           </div>
         </div>
+
+        <!-- 当前角色下的多对话列表 -->
+        <div v-if="chatStore.currentCharacter" class="mt-4 pt-3 border-t border-theme-border">
+          <div class="flex items-center justify-between px-1 mb-2">
+            <span class="text-xs font-semibold text-theme-text-secondary uppercase tracking-wider">
+              {{ t('chat.sessions.title') }} ({{ chatStore.sessions.length }})
+            </span>
+            <button
+              type="button"
+              class="flex items-center gap-1 rounded-lg px-1.5 py-1 text-[11px] font-medium text-theme-text-accent transition-colors hover:bg-[var(--theme-primary)]/10 disabled:opacity-50"
+              :disabled="chatStore.isStreaming"
+              :title="t('chat.sessions.newSession')"
+              @click="$emit('newChatSession')"
+            >
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+              </svg>
+              {{ t('chat.sessions.newSession') }}
+            </button>
+          </div>
+
+          <div class="space-y-1">
+            <div
+              v-for="session in sidebarSessions"
+              :key="session.id"
+              class="group flex items-center gap-2 rounded-lg px-2 py-1.5 cursor-pointer transition-all"
+              :class="session.id === chatStore.currentSessionId
+                ? 'bg-[var(--theme-primary)]/10 border border-[var(--theme-primary)]/40'
+                : 'hover:bg-[var(--theme-card-hover)] border border-transparent'"
+              @click="handleSwitchSession(session.id)"
+            >
+              <svg class="w-3.5 h-3.5 flex-shrink-0" :class="session.id === chatStore.currentSessionId ? 'text-[var(--theme-primary)]' : 'text-theme-text-secondary'" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
+              </svg>
+              <div class="min-w-0 flex-1">
+                <div class="truncate text-xs font-medium" :class="session.id === chatStore.currentSessionId ? 'text-theme-text-primary' : 'text-theme-text-secondary'">
+                  {{ session.title || t('chat.sessions.untitled') }}
+                </div>
+                <div class="truncate text-[10px] text-theme-text-secondary">
+                  {{ t('chat.sessions.messagesCount', { count: session.messageCount || 0 }) }}
+                </div>
+              </div>
+              <button
+                type="button"
+                class="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-md text-theme-text-secondary opacity-0 transition-all hover:bg-[var(--theme-secondary)]/10 hover:text-[var(--theme-secondary)] group-hover:opacity-100"
+                :title="t('chat.sessions.duplicate')"
+                @click.stop="$emit('duplicateChatSession', session.id)"
+              >
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V5a2 2 0 012-2h9a2 2 0 012 2v9a2 2 0 01-2 2h-2M5 8h9a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2v-9a2 2 0 012-2z" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
     
@@ -274,6 +329,9 @@ const emit = defineEmits<{
   (e: 'importCharacter', event: Event): void
   (e: 'openAbout'): void
   (e: 'friendCharactersUpdated', characters: any[]): void
+  (e: 'newChatSession'): void
+  (e: 'switchChatSession', sessionId: string): void
+  (e: 'duplicateChatSession', sessionId: string): void
 }>()
 
 const chatStore = useChatStore()
@@ -283,6 +341,18 @@ const showAuthEntry = config.showAuthEntry
 const backendEnabled = config.backendEnabled
 const currentColorMode = ref<ColorMode>(getColorMode())
 const localFriendCharacters = ref<any[]>([])
+
+const sidebarSessions = computed(() =>
+  [...chatStore.sessions].sort((a, b) => b.updatedAt - a.updatedAt)
+)
+
+function handleSwitchSession(sessionId: string) {
+  if (sessionId === chatStore.currentSessionId) return
+  emit('switchChatSession', sessionId)
+  if (window.innerWidth < 1024) {
+    emit('update:modelValue', false)
+  }
+}
 
 const colorModeTitle = computed(() => {
   switch (currentColorMode.value) {

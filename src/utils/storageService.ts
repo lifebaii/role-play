@@ -130,7 +130,7 @@ async function exportPartial(options: {
 
   const shouldInclude = (key: string): boolean => {
     if (options.characters && (key === 'local_friends_list' || key.startsWith('character_img_'))) return true
-    if (options.chats && key.startsWith('silly_tavern_chat_')) return true
+    if (options.chats && (key.startsWith('silly_tavern_chat_') || key.startsWith('silly_tavern_chat_index_') || key.startsWith('silly_tavern_chat_session_'))) return true
     if (options.settings && (key === 'settings' || key.startsWith('ls_role_play_') || key === 'friend_order')) return true
     if (options.worldInfo && key === 'role_play_user_data') return true
     if (options.presets && key === 'role_play_user_data') return true

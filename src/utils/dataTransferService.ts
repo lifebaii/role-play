@@ -51,7 +51,7 @@ function base64ToBlob(base64: string, type: string = 'application/octet-stream')
 
 function shouldIncludeKey(key: string, options: ExportOptions): boolean {
   if (options.characters && (key === 'local_friends_list' || key === 'friend_order')) return true
-  if (options.chats && key.startsWith('silly_tavern_chat_')) return true
+  if (options.chats && (key.startsWith('silly_tavern_chat_') || key.startsWith('silly_tavern_chat_index_') || key.startsWith('silly_tavern_chat_session_'))) return true
   if (options.settings && (key === 'app_settings' || key === 'role_play_user_data')) return true
   if (options.worldInfo && key === 'role_play_user_data') return true
   if (options.presets && key === 'role_play_user_data') return true

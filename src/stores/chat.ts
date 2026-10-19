@@ -1,7 +1,25 @@
 import { defineStore } from 'pinia'
 import { ref, computed, shallowRef } from 'vue'
 import type { Character, Message, CustomModelConfig, SyncStatus } from '@/types'
-import { getChatHistory, saveChatHistory, clearChatHistory, exportChatHistory, exportChatHistoryAsText, importChatHistory } from '@/utils/db'
+import {
+  getChatHistory,
+  saveChatHistory,
+  clearChatHistory,
+  exportChatHistory,
+  exportChatHistoryAsText,
+  importChatHistory,
+  getChatSessions,
+  createChatSession,
+  getChatSession,
+  renameChatSession,
+  duplicateChatSession,
+  deleteChatSession,
+  resetChatSessions,
+  clearAllChatSessions,
+  getActiveChatSessionId,
+  setActiveChatSessionId
+} from '@/utils/db'
+import type { ChatSessionMeta } from '@/utils/db'
 import { useUserStore } from './user'
 import { useUserDataStore } from './userData'
 import { buildContext } from '@/utils/contextBuilder'
@@ -58,6 +76,7 @@ function flattenCharacter(character: any): Character {
 
 interface StreamContext {
   characterId: string
+  sessionId: string
   characterName: string
   characterAvatar?: string
   messages: Message[]
@@ -116,6 +135,10 @@ export const useChatStore = defineStore('chat', () => {
   const currentCharacter = ref<Character | null>(null)
   const messages = shallowRef<Message[]>([])
   const isLoading = ref(false)
+
+  // 多对话（多存档）相关状态
+  const sessions = ref<ChatSessionMeta[]>([])
+  const currentSessionId = ref('')
 
   // 分页相关状态
   const PAGE_SIZE = 10
@@ -240,6 +263,96 @@ const globalDefaultModel = ref('')
     if (!currentCharacter.value) return false
     return backgroundStreams.value.has(currentCharacter.value.id)
   })
+
+  const currentSession = computed<ChatSessionMeta | null>(() => {
+    return sessions.value.find(s => s.id === currentSessionId.value) || null
+  })
+
+  function updateSessionMetaInList(sessionId: string, patch: Partial<ChatSessionMeta>) {
+    sessions.value = sessions.value.map(s => (s.id === sessionId ? { ...s, ...patch } : s))
+  }
+
+  function makeGreetingMessage(): Message[] {
+    if (!currentCharacter.value?.first_mes) return []
+    return [{
+      id: generateId(),
+      role: 'assistant',
+      name: currentCharacter.value.name,
+      content: currentCharacter.value.first_mes,
+      isGreeting: true,
+      avatar: currentCharacter.value.avatar
+    }]
+  }
+
+  function buildPreview(messages: Message[]): string {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const msg = messages[i]
+      if (msg.role === 'system') continue
+      const content = (msg.content || '').replace(/\s+/g, ' ').trim()
+      if (content) return content.slice(0, 60)
+    }
+    return ''
+  }
+
+  async function persistMessages(characterId: string, list: Message[], sessionId?: string): Promise<void> {
+    const targetSession = sessionId || currentSessionId.value
+    await saveChatHistory(characterId, list as any, targetSession)
+    if (targetSession) {
+      const existing = sessions.value.find(s => s.id === targetSession)
+      const firstUser = list.find(m => m.role === 'user' && (m.content || '').trim())
+      const derivedTitle = firstUser ? (firstUser.content || '').replace(/\s+/g, ' ').trim().slice(0, 30) : ''
+      updateSessionMetaInList(targetSession, {
+        title: existing?.title || derivedTitle,
+        messageCount: list.length,
+        preview: buildPreview(list),
+        updatedAt: Date.now()
+      })
+    }
+  }
+
+  function normalizeHistory(history: any[]): Message[] {
+    return history
+      .filter(msg => {
+        const content = msg.content || ''
+        return !content.includes('[测试内容]') && !content.includes('STA2N')
+      })
+      .map(msg => ({
+        ...msg,
+        id: msg.id || generateId()
+      }))
+  }
+
+  async function loadSessionsForCharacter(characterId: string): Promise<void> {
+    const list = await getChatSessions(characterId)
+    sessions.value = list
+    const active = getActiveChatSessionId(characterId)
+    const resolved = list.some(s => s.id === active) ? active : (list[0]?.id || '')
+    currentSessionId.value = resolved
+    if (resolved) setActiveChatSessionId(characterId, resolved)
+  }
+
+  async function reloadMessagesFromSession(characterId: string): Promise<void> {
+    if (!currentSessionId.value) {
+      messages.value = makeGreetingMessage()
+      resetPagination()
+      return
+    }
+    const detail = await getChatSession(characterId, currentSessionId.value)
+    messages.value = normalizeHistory(detail?.messages || [])
+    if (messages.value.length === 0) {
+      messages.value = makeGreetingMessage()
+      // 新会话/空会话把开场白落盘，保证会话列表中的消息数与实际显示一致
+      if (messages.value.length > 0) {
+        await persistMessages(characterId, messages.value, currentSessionId.value)
+      }
+    }
+    resetPagination()
+  }
+
+  async function refreshSessions(): Promise<void> {
+    if (!currentCharacter.value?.id) return
+    sessions.value = await getChatSessions(currentCharacter.value.id)
+  }
 
   const hasMessages = computed(() => messages.value.length > 0)
   
@@ -640,6 +753,12 @@ const globalDefaultModel = ref('')
 
     const activeStream = backgroundStreams.value.get(currentCharacter.value.id)
     if (activeStream) {
+      // 后台仍在生成：恢复该会话的会话列表与当前会话 ID，但不覆盖流式消息
+      await loadSessionsForCharacter(currentCharacter.value.id)
+      if (activeStream.sessionId && sessions.value.some(item => item.id === activeStream.sessionId)) {
+        currentSessionId.value = activeStream.sessionId
+        setActiveChatSessionId(currentCharacter.value.id, activeStream.sessionId)
+      }
       messages.value = [...activeStream.messages]
       streamingContent.value = activeStream.streamingContent
       currentWaitTime.value = activeStream.currentWaitTime
@@ -648,32 +767,127 @@ const globalDefaultModel = ref('')
       streamingContent.value = ''
       currentWaitTime.value = '0.0'
 
-      const history = await getChatHistory(currentCharacter.value.id)
-
-    const filteredHistory = history.filter(msg => {
-      const content = msg.content || ''
-      return !content.includes('[测试内容]') && !content.includes('STA2N')
-    }).map(msg => ({
-      ...msg,
-      id: (msg as any).id || generateId()
-    }))
-
-    messages.value = [...filteredHistory]
-
-    if (currentCharacter.value.first_mes && messages.value.length === 0) {
-      const greetingMessage: Message = {
-        id: generateId(),
-        role: 'assistant',
-        name: currentCharacter.value.name,
-        content: currentCharacter.value.first_mes,
-        isGreeting: true,
-        avatar: currentCharacter.value.avatar
-      }
-      messages.value = [greetingMessage]
-    }
-    resetPagination()
+      await loadSessionsForCharacter(currentCharacter.value.id)
+      await reloadMessagesFromSession(currentCharacter.value.id)
     }
     isLoading.value = false
+  }
+
+  /** 切换对话（会话） */
+  async function switchChatSession(sessionId: string): Promise<boolean> {
+    if (!currentCharacter.value) return false
+    const characterId = currentCharacter.value.id
+    if (!sessionId || sessionId === currentSessionId.value) return true
+
+    if (backgroundStreams.value.has(characterId)) {
+      error.value = '当前对话正在生成回复，请先停止生成再切换对话'
+      return false
+    }
+
+    const exists = sessions.value.some(s => s.id === sessionId)
+    if (!exists) {
+      await refreshSessions()
+      if (!sessions.value.some(s => s.id === sessionId)) return false
+    }
+
+    currentSessionId.value = sessionId
+    setActiveChatSessionId(characterId, sessionId)
+    isLoading.value = true
+    try {
+      await reloadMessagesFromSession(characterId)
+    } finally {
+      isLoading.value = false
+    }
+    return true
+  }
+
+  /** 新建一个对话 */
+  async function createNewChatSession(title = ''): Promise<ChatSessionMeta | null> {
+    if (!currentCharacter.value) return null
+    const characterId = currentCharacter.value.id
+    if (backgroundStreams.value.has(characterId)) {
+      error.value = '当前对话正在生成回复，请先停止生成再新建对话'
+      return null
+    }
+
+    const greeting = (currentCharacter.value.first_mes)
+      ? [{
+          id: generateId(),
+          role: 'assistant' as const,
+          name: currentCharacter.value.name,
+          content: currentCharacter.value.first_mes,
+          isGreeting: true,
+          avatar: currentCharacter.value.avatar
+        }]
+      : []
+
+    const session = await createChatSession(characterId, greeting, title)
+    await loadSessionsForCharacter(characterId)
+    currentSessionId.value = session.id
+    setActiveChatSessionId(characterId, session.id)
+    await reloadMessagesFromSession(characterId)
+    cancelSuggestions()
+    return session
+  }
+
+  /** 复制一个对话（可复制当前对话或指定会话） */
+  async function duplicateChatSessionById(sessionId?: string, title?: string): Promise<ChatSessionMeta | null> {
+    if (!currentCharacter.value) return null
+    const characterId = currentCharacter.value.id
+    const sourceId = sessionId || currentSessionId.value
+    if (!sourceId) return null
+
+    if (backgroundStreams.value.has(characterId)) {
+      error.value = '当前对话正在生成回复，请先停止生成再复制对话'
+      return null
+    }
+
+    const newSession = await duplicateChatSession(characterId, sourceId, title)
+    if (!newSession) return null
+    await loadSessionsForCharacter(characterId)
+    currentSessionId.value = newSession.id
+    setActiveChatSessionId(characterId, newSession.id)
+    await reloadMessagesFromSession(characterId)
+    cancelSuggestions()
+    return newSession
+  }
+
+  /** 重命名对话 */
+  async function renameChatSessionById(sessionId: string, title: string): Promise<boolean> {
+    if (!currentCharacter.value) return false
+    const characterId = currentCharacter.value.id
+    if (!sessionId || !title.trim()) return false
+    await renameChatSession(characterId, sessionId, title.trim())
+    updateSessionMetaInList(sessionId, { title: title.trim() })
+    return true
+  }
+
+  /** 删除对话；若删除的是最后一个，会自动保留一个新的空对话 */
+  async function deleteChatSessionById(sessionId: string): Promise<boolean> {
+    if (!currentCharacter.value) return false
+    const characterId = currentCharacter.value.id
+    if (backgroundStreams.value.has(characterId)) {
+      error.value = '当前对话正在生成回复，请先停止生成再删除对话'
+      return false
+    }
+
+    const wasActive = currentSessionId.value === sessionId
+    const remaining = await deleteChatSession(characterId, sessionId)
+    if (remaining.length === 0) {
+      await resetChatSessions(characterId, makeGreetingMessage() as any)
+      await loadSessionsForCharacter(characterId)
+    } else if (wasActive) {
+      await loadSessionsForCharacter(characterId)
+      if (sessions.value.length > 0) {
+        currentSessionId.value = sessions.value[0].id
+        setActiveChatSessionId(characterId, currentSessionId.value)
+      }
+    } else {
+      sessions.value = [...remaining].sort((a, b) => b.updatedAt - a.updatedAt)
+    }
+    await reloadMessagesFromSession(characterId)
+    cancelSuggestions()
+    return true
   }
   
   async function updateCharacterInBackground(characterId: string) {
@@ -696,30 +910,14 @@ const globalDefaultModel = ref('')
         currentCharacter.value = fullCharacter
       }
       
-      const history = await getChatHistory(characterId)
-    const filteredHistory = history.filter(msg => {
-      const content = msg.content || ''
-      return !content.includes('[测试内容]') && !content.includes('STA2N')
-    }).map(msg => ({
-      ...msg,
-      id: (msg as any).id || generateId()
-    }))
+      const history = await getChatHistory(characterId, currentSessionId.value || undefined)
 
-    if (currentCharacter.value?.id === characterId) {
-      messages.value = [...filteredHistory]
-
-      if (currentCharacter.value.first_mes && messages.value.length === 0) {
-        const greetingMessage: Message = {
-          id: generateId(),
-          role: 'assistant',
-          name: currentCharacter.value.name,
-          content: currentCharacter.value.first_mes,
-          isGreeting: true,
-          avatar: currentCharacter.value.avatar
+      if (currentCharacter.value?.id === characterId) {
+        messages.value = normalizeHistory(history)
+        if (messages.value.length === 0) {
+          messages.value = makeGreetingMessage()
         }
-        messages.value = [greetingMessage]
       }
-    }
     } catch (e) {
       console.error('后台更新角色数据失败:', e)
     } finally {
@@ -733,12 +931,14 @@ const globalDefaultModel = ref('')
     characterAvatar: string | undefined,
     userMessageContent: string,
     historyForApi: { role: string; content: string }[],
-    existingMessages: Message[]
+    existingMessages: Message[],
+    sessionId?: string
   ) {
     if (backgroundStreams.value.has(characterId)) return
 
     const ctx: StreamContext = {
       characterId,
+      sessionId: sessionId || currentSessionId.value,
       characterName,
       characterAvatar,
       messages: [...existingMessages],
@@ -848,7 +1048,7 @@ const globalDefaultModel = ref('')
         if (content.includes('[测试内容]') || content.includes('STA2N')) return false
         return true
       })
-      await saveChatHistory(characterId, messagesToSave)
+      await persistMessages(characterId, messagesToSave as any, ctx.sessionId)
 
       syncStreamToView(characterId)
     } catch (e: any) {
@@ -869,7 +1069,7 @@ const globalDefaultModel = ref('')
             if (content.includes('[测试内容]') || content.includes('STA2N')) return false
             return true
           })
-          await saveChatHistory(characterId, messagesToSave)
+          await persistMessages(characterId, messagesToSave as any, ctx.sessionId)
         }
         syncStreamToView(characterId)
       } else {
@@ -889,7 +1089,7 @@ const globalDefaultModel = ref('')
             if (content.includes('[测试内容]') || content.includes('STA2N')) return false
             return true
           })
-          await saveChatHistory(characterId, messagesToSave)
+          await persistMessages(characterId, messagesToSave as any, ctx.sessionId)
         }
         
         if (currentCharacter.value?.id === characterId) {
@@ -968,7 +1168,7 @@ const globalDefaultModel = ref('')
       if (!msgContent.trim()) return false
       return !msgContent.includes('[测试内容]') && !msgContent.includes('STA2N')
     })
-    await saveChatHistory(characterId, messagesToSave)
+    await persistMessages(characterId, messagesToSave as any, currentSessionId.value)
 
     let historyForApi = messages.value
       .slice(0, -2)
@@ -999,7 +1199,8 @@ const globalDefaultModel = ref('')
       currentCharacter.value.avatar,
       content,
       historyForApi,
-      allMessages
+      allMessages,
+      currentSessionId.value
     ).catch(console.error)
     
     return true
@@ -1018,7 +1219,9 @@ const globalDefaultModel = ref('')
         const content = m.content || ''
         return !content.includes('[测试内容]') && !content.includes('STA2N')
       })
-      saveChatHistory(currentCharacter.value.id, messagesToSave)
+      persistMessages(currentCharacter.value.id, messagesToSave as any, currentSessionId.value).catch(err => {
+        console.error('Failed to persist messages:', err)
+      })
     }
   }
 
@@ -1035,7 +1238,9 @@ const globalDefaultModel = ref('')
         const content = m.content || ''
         return !content.includes('[测试内容]') && !content.includes('STA2N')
       })
-      saveChatHistory(currentCharacter.value.id, messagesToSave)
+      persistMessages(currentCharacter.value.id, messagesToSave as any, currentSessionId.value).catch(err => {
+        console.error('Failed to persist messages:', err)
+      })
     }
   }
 
@@ -1108,7 +1313,8 @@ const globalDefaultModel = ref('')
       currentCharacter.value.avatar,
       userMessage.content,
       historyForApi,
-      newMessages
+      newMessages,
+      currentSessionId.value
     )
     return true
   }
@@ -1140,19 +1346,8 @@ const globalDefaultModel = ref('')
       abortStream(characterId)
     }
 
-    await clearChatHistory(characterId)
-    messages.value = []
-
-    if (currentCharacter.value.first_mes) {
-      messages.value = [{
-        id: generateId(),
-        role: 'assistant',
-        name: currentCharacter.value.name,
-        content: currentCharacter.value.first_mes,
-        isGreeting: true,
-        avatar: currentCharacter.value.avatar
-      }]
-    }
+    messages.value = makeGreetingMessage()
+    await persistMessages(characterId, messages.value, currentSessionId.value)
     resetPagination()
   }
 
@@ -1160,12 +1355,25 @@ const globalDefaultModel = ref('')
     if (backgroundStreams.value.has(characterId)) {
       abortStream(characterId)
     }
-    await clearChatHistory(characterId)
+    // 删除角色时会连同该角色的所有对话一起清理
+    await clearAllChatSessions(characterId)
 
     if (currentCharacter.value?.id === characterId) {
       messages.value = []
+      sessions.value = []
+      currentSessionId.value = ''
       resetPagination()
     }
+  }
+
+  /** 删除当前角色的全部对话历史（保留当前角色） */
+  async function clearAllHistoryOfCharacter(): Promise<void> {
+    if (!currentCharacter.value) return
+    const characterId = currentCharacter.value.id
+    if (backgroundStreams.value.has(characterId)) abortStream(characterId)
+    await resetChatSessions(characterId, makeGreetingMessage() as any)
+    await loadSessionsForCharacter(characterId)
+    await reloadMessagesFromSession(characterId)
   }
 
   function downloadChatFile(content: string, extension: 'jsonl' | 'txt', type: string) {
@@ -1181,23 +1389,22 @@ const globalDefaultModel = ref('')
 
   async function exportChat() {
     if (!currentCharacter.value) return
-    const content = await exportChatHistory(currentCharacter.value.id)
+    const content = await exportChatHistory(currentCharacter.value.id, currentSessionId.value)
     downloadChatFile(content, 'jsonl', 'application/jsonl')
   }
 
   async function exportChatAsText() {
     if (!currentCharacter.value) return
-    const content = await exportChatHistoryAsText(currentCharacter.value.id)
+    const content = await exportChatHistoryAsText(currentCharacter.value.id, currentSessionId.value)
     downloadChatFile(content, 'txt', 'text/plain;charset=utf-8')
   }
 
   async function importChat(file: File) {
     if (!currentCharacter.value) return
     const content = await file.text()
-    const count = await importChatHistory(currentCharacter.value.id, content)
-    const history = await getChatHistory(currentCharacter.value.id)
-    messages.value = history
-    resetPagination()
+    const count = await importChatHistory(currentCharacter.value.id, content, currentSessionId.value)
+    await reloadMessagesFromSession(currentCharacter.value.id)
+    await refreshSessions()
     return count
   }
 
@@ -1222,7 +1429,7 @@ const globalDefaultModel = ref('')
     syncError.value = null
     
     try {
-      const history = await getChatHistory(currentCharacter.value.id)
+      const history = await getChatHistory(currentCharacter.value.id, currentSessionId.value)
       const result = await chatSyncApi.upload(
         currentCharacter.value.id,
         currentCharacter.value.name || '',
@@ -1260,7 +1467,7 @@ const globalDefaultModel = ref('')
       const result = await chatSyncApi.download(syncCode)
       
       if (result.messages && result.messages.length > 0) {
-        await saveChatHistory(currentCharacter.value.id, result.messages)
+        await persistMessages(currentCharacter.value.id, result.messages as any, currentSessionId.value)
         messages.value = result.messages
         resetPagination()
       }
@@ -1319,6 +1526,15 @@ const globalDefaultModel = ref('')
     setCurrentCharacter,
     messages,
     isLoading,
+    sessions,
+    currentSessionId,
+    currentSession,
+    switchChatSession,
+    createNewChatSession,
+    duplicateChatSessionById,
+    renameChatSessionById,
+    deleteChatSessionById,
+    clearAllHistoryOfCharacter,
     wasManuallyStopped,
     // 分页相关
     PAGE_SIZE,

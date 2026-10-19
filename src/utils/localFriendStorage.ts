@@ -1,4 +1,4 @@
-import { dbGet, dbDelete, fileGet, fileDelete, deleteByPrefix, STORE_NAME, FILES_STORE_NAME, characterSet, characterGet, characterDelete, characterGetAll, characterClear, dbSet, getChatRecordsByCharacter, saveChatRecord, deleteChatRecord, ChatMessage, ChatRecord } from './db'
+import { dbGet, dbDelete, fileGet, fileDelete, deleteByPrefix, STORE_NAME, FILES_STORE_NAME, characterSet, characterGet, characterDelete, characterGetAll, characterClear, dbSet, getChatRecordsByCharacter, saveChatRecord, deleteChatRecord, migrateChatSessionStorage, ChatMessage, ChatRecord } from './db'
 import { parseCharacterFromPng, normalizeCharacterData, writePngChunks, downloadBlob } from './characterImport'
 import { eventBus } from './eventBus'
 import { debugPrintFile, debugPrintBlob } from './debugCharacterFile'
@@ -1338,16 +1338,10 @@ export async function saveCharacterImage(
 }
 
 export async function migrateChatHistory(oldId: string, newId: string): Promise<void> {
-  const oldChatKey = `silly_tavern_chat_${oldId}`
-  const newChatKey = `silly_tavern_chat_${newId}`
-  
-  const chatHistory = await dbGet<ChatMessage[]>(oldChatKey)
-  if (chatHistory && chatHistory.length > 0) {
-    await dbSet(newChatKey, chatHistory)
-    await dbDelete(oldChatKey)
-    console.log(`[LocalFriend] Migrated chat history: ${oldChatKey} -> ${newChatKey}`)
-  }
-  
+  // 多对话改造后：旧 key 与新的会话索引一起迁移，消息本身按全局唯一会话 ID 存放
+  await migrateChatSessionStorage(oldId, newId)
+  console.log(`[LocalFriend] Migrated chat sessions: ${oldId} -> ${newId}`)
+
   const oldRecords = await getChatRecordsByCharacter(oldId)
   for (const record of oldRecords) {
     const newRecord: ChatRecord = {

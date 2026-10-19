@@ -1,4 +1,4 @@
-import { initDB, dbGet, dbSet, dbDelete, fileSet, fileGet, fileDelete } from './db'
+import { initDB, dbGet, dbSet, dbDelete, fileSet, fileGet, fileDelete, clearAllChatSessions } from './db'
 import type { Character } from '@/types'
 
 const LOCAL_CHARACTER_IDS_KEY = 'role_play_local_character_ids'
@@ -182,7 +182,7 @@ export async function deleteLocalCharacter(characterId: string): Promise<boolean
   }
   
   try {
-    await dbDelete(`silly_tavern_chat_${characterId}`)
+    await clearAllChatSessions(characterId)
   } catch {
   }
   

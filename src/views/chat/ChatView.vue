@@ -29,6 +29,9 @@
       @import-character="onImportCharacter"
       @open-about="showAbout = true"
       @friend-characters-updated="handleFriendCharactersUpdated"
+      @new-chat-session="handleCreateSession"
+      @switch-chat-session="handleSwitchSession"
+      @duplicate-chat-session="handleDuplicateSession"
     />
 
     <div class="flex-1 flex flex-col min-w-0 relative overflow-hidden" style="height: 100%">
@@ -73,16 +76,35 @@
                 </svg>
               </button>
             </div>
-            <div class="flex items-center gap-2 sm:gap-3 min-w-0 justify-center px-3 py-1 rounded-2xl bg-white/70 dark:bg-black/50 border border-white/30 dark:border-white/10 cursor-pointer hover:bg-white/85 dark:hover:bg-black/70 transition-all mx-2 sm:mx-4" @click="openCharacterInfoFromCurrent" style="backdrop-filter: blur(1px); -webkit-backdrop-filter: blur(1px);">
-              <div class="flex items-center gap-1 sm:gap-2 min-w-0">
-                <div v-if="chatStore.isUpdatingInBackground" class="w-4 h-4 flex-shrink-0">
-                  <div class="w-4 h-4 border-2 border-[var(--theme-primary)] border-t-transparent rounded-full animate-spin"></div>
+            <div class="flex items-center gap-1 sm:gap-2 min-w-0 mx-1 sm:mx-2">
+              <div class="flex flex-col items-center min-w-0 px-2 sm:px-3 py-1 rounded-2xl bg-white/70 dark:bg-black/50 border border-white/30 dark:border-white/10 cursor-pointer hover:bg-white/85 dark:hover:bg-black/70 transition-all" @click="openCharacterInfoFromCurrent" style="backdrop-filter: blur(1px); -webkit-backdrop-filter: blur(1px);">
+                <div class="flex items-center gap-1 sm:gap-2 min-w-0 max-w-full">
+                  <div v-if="chatStore.isUpdatingInBackground" class="w-4 h-4 flex-shrink-0">
+                    <div class="w-4 h-4 border-2 border-[var(--theme-primary)] border-t-transparent rounded-full animate-spin"></div>
+                  </div>
+                  <span
+                    class="text-base sm:text-lg font-semibold text-theme-text-primary dark:text-gray-200 truncate transition-colors"
+                  >
+                    {{ chatStore.currentCharacter?.name || t('chat.unknownCharacter') }}
+                  </span>
                 </div>
-                <span
-                  class="text-base sm:text-lg font-semibold text-theme-text-primary dark:text-gray-200 truncate transition-colors"
+                <button
+                  type="button"
+                  class="flex max-w-full items-center gap-1 truncate text-[10px] sm:text-xs text-theme-text-secondary transition-colors hover:text-theme-text-accent"
+                  :title="t('chat.sessions.manageSessions')"
+                  @click.stop="showSessionModal = true"
                 >
-                  {{ chatStore.currentCharacter?.name || t('chat.unknownCharacter') }}
-                </span>
+                  <svg class="h-3 w-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 8h2a2 2 0 012 2v6a2 2 0 01-2 2h-2v4l-4-4H9a1.994 1.994 0 01-1.414-.586m0 0L11 14h4a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2v4l.586-.586z" />
+                  </svg>
+                  <span class="truncate">
+                    {{ chatStore.currentSession?.title || t('chat.sessions.defaultTitle') }}
+                    <span v-if="chatStore.sessions.length > 1">· {{ chatStore.sessions.length }}</span>
+                  </span>
+                  <svg class="h-3 w-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                  </svg>
+                </button>
               </div>
             </div>
             <button
@@ -229,6 +251,42 @@
               </svg>
             </div>
             <span>切换聊天背景</span>
+          </button>
+          <button
+            v-if="chatStore.currentCharacter"
+            @click.stop="handleNewChatFromMenu"
+            class="w-full px-4 py-2.5 text-left text-sm text-theme-text-primary menu-dropdown-item flex items-center gap-3 transition-all"
+          >
+            <div class="w-7 h-7 rounded-lg bg-[var(--theme-primary)]/10 flex items-center justify-center text-theme-text-accent">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+              </svg>
+            </div>
+            <span>{{ t('chat.menu.newChat') }}</span>
+          </button>
+          <button
+            v-if="chatStore.currentCharacter"
+            @click.stop="handleDuplicateChatFromMenu"
+            class="w-full px-4 py-2.5 text-left text-sm text-theme-text-primary menu-dropdown-item flex items-center gap-3 transition-all"
+          >
+            <div class="w-7 h-7 rounded-lg bg-[var(--theme-secondary)]/10 flex items-center justify-center text-theme-text-accent">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V5a2 2 0 012-2h9a2 2 0 012 2v9a2 2 0 01-2 2h-2M5 8h9a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2v-9a2 2 0 012-2z" />
+              </svg>
+            </div>
+            <span>{{ t('chat.menu.duplicateChat') }}</span>
+          </button>
+          <button
+            v-if="chatStore.currentCharacter"
+            @click.stop="showSessionModal = true; showMenuDropdown = false"
+            class="w-full px-4 py-2.5 text-left text-sm text-theme-text-primary menu-dropdown-item flex items-center gap-3 transition-all"
+          >
+            <div class="w-7 h-7 rounded-lg bg-[var(--theme-accent)]/10 flex items-center justify-center text-theme-text-accent">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h7" />
+              </svg>
+            </div>
+            <span>{{ t('chat.menu.manageChats') }}</span>
           </button>
           <div class="border-t border-theme-border my-1"></div>
           <label class="w-full px-4 py-2.5 text-left text-sm text-theme-text-primary menu-dropdown-item cursor-pointer block flex items-center gap-3 transition-all">
@@ -455,6 +513,21 @@
     />
 
     <FriendSelector v-if="backendEnabled && showFriendSelector" v-model:visible="showFriendSelector" @view-character="handleViewCharacterWithErrorHandling" />
+
+    <ChatSessionModal
+      v-if="showSessionModal"
+      v-model:visible="showSessionModal"
+      :sessions="chatStore.sessions"
+      :current-session-id="chatStore.currentSessionId"
+      :character-name="chatStore.currentCharacter?.name || ''"
+      :busy="isSessionBusy"
+      @create="handleCreateSession"
+      @duplicate="handleDuplicateSession"
+      @rename="handleRenameSession"
+      @remove="handleDeleteSession"
+      @switch="handleSwitchSession"
+      @clearAll="handleClearAllSessions"
+    />
 
     <ChatSyncModal
       v-if="backendEnabled && showChatSync"
@@ -690,6 +763,7 @@ const UserDataSettingsModal = defineAsyncComponent(() => import('./components/Us
 const CustomModelConfigModal = defineAsyncComponent(() => import('./components/CustomModelConfigModal.vue'))
 const BackgroundSelectorModal = defineAsyncComponent(() => import('./components/BackgroundSelectorModal.vue'))
 const ChatSyncModal = defineAsyncComponent(() => import('./components/ChatSyncModal.vue'))
+const ChatSessionModal = defineAsyncComponent(() => import('./components/ChatSessionModal.vue'))
 const FriendSelector = defineAsyncComponent(() => import('@/components/FriendSelector.vue'))
 const LoginModal = defineAsyncComponent(() => import('@/components/LoginModal.vue'))
 
@@ -712,7 +786,7 @@ const showAuthEntry = config.showAuthEntry
 const devMarkerPosition = ref({ x: window.innerWidth - 50, y: window.innerHeight - 50 })
 let isDragging = false
 let dragOffset = { x: 0, y: 0 }
-const { showDangerConfirm } = useDialog()
+const { showDangerConfirm, showPrompt } = useDialog()
 const { t } = useI18n()
 
 function startDragDevMarker(e: MouseEvent | TouchEvent) {
@@ -811,6 +885,8 @@ const showUserSettings = ref(false)
 const showUserDataSettings = ref(false)
 const showBackgroundSelector = ref(false)
 const showChatSync = ref(false)
+const showSessionModal = ref(false)
+const isSessionBusy = ref(false)
 const showChatStats = ref(false)
 const showAbout = ref(false)
 const buildTime = __APP_BUILD_TIME__
@@ -1192,6 +1268,125 @@ async function regenerateGreeting() {
   } catch (e: any) {
     showToast(t('chat.generateGreetingFailed') + ': ' + e.message, 'error')
   }
+}
+
+async function handleCreateSession() {
+  if (isSessionBusy.value) return
+  isSessionBusy.value = true
+  try {
+    const session = await chatStore.createNewChatSession()
+    if (session) {
+      showToast(t('chat.sessions.createSuccess'), 'success')
+      showSessionModal.value = false
+    }
+  } catch (e: any) {
+    showToast(e.message || t('chat.sessions.switchFailed'), 'error')
+  } finally {
+    isSessionBusy.value = false
+  }
+}
+
+async function handleDuplicateSession(sessionId: string) {
+  if (isSessionBusy.value || !sessionId) return
+  isSessionBusy.value = true
+  try {
+    const source = chatStore.sessions.find(s => s.id === sessionId)
+    const copyTitle = `${source?.title || t('chat.sessions.defaultTitle')} (${t('chat.sessions.copySuffix')})`
+    const session = await chatStore.duplicateChatSessionById(sessionId, copyTitle)
+    if (session) {
+      showToast(t('chat.sessions.duplicateSuccess'), 'success')
+      showSessionModal.value = false
+    } else if (chatStore.error) {
+      showToast(chatStore.error, 'error')
+      chatStore.error = null
+    }
+  } catch (e: any) {
+    showToast(e.message || t('chat.sessions.switchFailed'), 'error')
+  } finally {
+    isSessionBusy.value = false
+  }
+}
+
+async function handleRenameSession(sessionId: string) {
+  if (isSessionBusy.value || !sessionId) return
+  const session = chatStore.sessions.find(s => s.id === sessionId)
+  const nextTitle = await showPrompt(
+    t('chat.sessions.renamePlaceholder'),
+    session?.title || '',
+    t('chat.sessions.renameTitle')
+  )
+  if (nextTitle === null) return
+  const trimmed = nextTitle.trim()
+  if (!trimmed) return
+  isSessionBusy.value = true
+  try {
+    await chatStore.renameChatSessionById(sessionId, trimmed)
+    showToast(t('chat.sessions.renameSuccess'), 'success')
+  } catch (e: any) {
+    showToast(e.message || t('chat.sessions.renameSuccess'), 'error')
+  } finally {
+    isSessionBusy.value = false
+  }
+}
+
+async function handleDeleteSession(sessionId: string) {
+  if (isSessionBusy.value || !sessionId) return
+  const confirmed = await showDangerConfirm(t('chat.sessions.deleteConfirm'))
+  if (!confirmed) return
+  isSessionBusy.value = true
+  try {
+    const ok = await chatStore.deleteChatSessionById(sessionId)
+    if (ok) {
+      showToast(t('chat.sessions.deleteSuccess'), 'success')
+    } else if (chatStore.error) {
+      showToast(chatStore.error, 'error')
+      chatStore.error = null
+    }
+  } catch (e: any) {
+    showToast(e.message || t('chat.sessions.deleteSuccess'), 'error')
+  } finally {
+    isSessionBusy.value = false
+  }
+}
+
+async function handleSwitchSession(sessionId: string) {
+  const ok = await chatStore.switchChatSession(sessionId)
+  if (ok) {
+    showSessionModal.value = false
+  } else if (chatStore.error) {
+    showToast(chatStore.error, 'error')
+    chatStore.error = null
+  }
+}
+
+async function handleClearAllSessions() {
+  if (isSessionBusy.value) return
+  const confirmed = await showDangerConfirm(t('chat.sessions.clearAllConfirm'))
+  if (!confirmed) return
+  isSessionBusy.value = true
+  try {
+    await chatStore.clearAllHistoryOfCharacter()
+    showToast(t('chat.sessions.clearAllSuccess'), 'success')
+    showSessionModal.value = false
+  } catch (e: any) {
+    showToast(e.message || t('chat.sessions.clearAllSuccess'), 'error')
+  } finally {
+    isSessionBusy.value = false
+  }
+}
+
+async function handleNewChatFromMenu() {
+  showMenuDropdown.value = false
+  await handleCreateSession()
+}
+
+async function handleDuplicateChatFromMenu() {
+  showMenuDropdown.value = false
+  if (!chatStore.currentSessionId) {
+    await handleCreateSession()
+    return
+  }
+  await handleDuplicateSession(chatStore.currentSessionId)
 }
 
 async function confirmClearHistory() {
