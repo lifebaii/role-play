@@ -90,6 +90,16 @@
                 <p class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-theme-text-secondary">
                   <span>{{ t('chat.sessions.messagesCount', { count: session.messageCount || 0 }) }}</span>
                   <span>{{ t('chat.sessions.updatedAt', { time: formatTime(session.updatedAt) }) }}</span>
+                  <span
+                    v-if="describeModel(session)"
+                    class="flex items-center gap-1 rounded-full bg-[var(--theme-primary)]/10 px-2 py-0.5 font-medium text-[var(--theme-primary)]"
+                    :title="t('chat.sessions.model')"
+                  >
+                    <svg class="h-3 w-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                    </svg>
+                    <span class="max-w-[8rem] truncate">{{ describeModel(session) }}</span>
+                  </span>
                 </p>
               </button>
 
@@ -189,6 +199,13 @@ function handleSwitch(session: ChatSessionMeta) {
     return
   }
   emit('switch', session.id)
+}
+
+function describeModel(session: ChatSessionMeta): string {
+  const binding = session.modelBinding
+  if (!binding) return ''
+  if (!binding.useCustomModel) return t('chat.sessions.builtinModel')
+  return binding.customModel || binding.selectedModel || ''
 }
 
 function formatTime(timestamp: number): string {

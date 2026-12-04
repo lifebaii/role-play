@@ -37,7 +37,18 @@ export function useCustomModel() {
   }
 
   function syncActiveConfigToChat() {
-    chatStore.setCustomModelConfig(toChatConfig(modelConfigStore.activeConfig))
+    const config = toChatConfig(modelConfigStore.activeConfig)
+    if (!config) {
+      chatStore.setCustomModelConfig(null)
+      return
+    }
+    // 对话可能单独指定过模型，不能被配置的默认模型覆盖
+    const boundModel = chatStore.currentSession?.modelBinding?.customModel
+    chatStore.setCustomModelConfig(
+      boundModel && config.default_model !== boundModel
+        ? { ...config, default_model: boundModel }
+        : config,
+    )
   }
 
   function isConfigComplete(config: ModelConfig | null) {
@@ -79,6 +90,8 @@ export function useCustomModel() {
 
         selectedConfigId.value = modelConfigStore.activeConfigId
         syncActiveConfigToChat()
+        // 未选中角色/对话时这里不会落库，仅作为默认绑定的来源
+        chatStore.setCustomConfigId(modelConfigStore.activeConfigId || '')
       })()
     }
     return initializePromise
@@ -156,6 +169,8 @@ export function useCustomModel() {
     modelConfigStore.setActive(configId)
     selectedConfigId.value = configId
     chatStore.setUseCustomModel(true)
+    // 记录到当前对话，实现「每个对话独立模型」
+    chatStore.setCustomConfigId(configId)
     fetchModelsError.value = ''
     syncActiveConfigToChat()
   }
@@ -198,6 +213,23 @@ export function useCustomModel() {
     () => modelConfigStore.activeConfig,
     () => syncActiveConfigToChat(),
     { deep: true },
+  )
+
+  // 对话绑定的自定义配置发生切换时，激活对应配置并同步到 chat store
+  watch(
+    () => chatStore.customConfigId,
+    (configId) => {
+      if (!configId) return
+      if (!modelConfigStore.configs.some(config => config.id === configId)) return
+
+      const isSwitch = configId !== modelConfigStore.activeConfigId
+      if (isSwitch) {
+        modelConfigStore.setActive(configId)
+        selectedConfigId.value = configId
+        fetchModelsError.value = ''
+      }
+      syncActiveConfigToChat()
+    },
   )
 
   return {

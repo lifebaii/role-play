@@ -13,13 +13,14 @@ import {
   getChatSession,
   renameChatSession,
   duplicateChatSession,
+  updateChatSessionModelBinding,
   deleteChatSession,
   resetChatSessions,
   clearAllChatSessions,
   getActiveChatSessionId,
   setActiveChatSessionId
 } from '@/utils/db'
-import type { ChatSessionMeta } from '@/utils/db'
+import type { ChatSessionMeta, ChatModelBinding } from '@/utils/db'
 import { useUserStore } from './user'
 import { useUserDataStore } from './userData'
 import { buildContext } from '@/utils/contextBuilder'
@@ -215,6 +216,8 @@ const globalDefaultModel = ref('')
   
   const useCustomModel = ref(!config.backendEnabled || localStorage.getItem('role_play_use_custom_model') === 'true')
   const customModelConfig = ref<CustomModelConfig | null>(null)
+  // 当前对话使用的自定义模型配置 ID（对应 modelConfig store 中的配置）
+  const customConfigId = ref('')
   
   try {
     const savedConfig = localStorage.getItem('role_play_custom_model_config')
@@ -383,16 +386,68 @@ const globalDefaultModel = ref('')
   
   const mustUseCustomModel = computed(() => userStore.isAnonymous && !useCustomModel.value)
 
+  /** 读取当前对话绑定的模型设置 */
+  function getSessionModelBinding(): ChatModelBinding {
+    return {
+      useCustomModel: useCustomModel.value,
+      selectedModel: selectedModel.value || undefined,
+      customConfigId: customConfigId.value || undefined,
+      customModel: customModelConfig.value?.default_model || undefined
+    }
+  }
+
+  /** 把当前模型设置写回当前对话（切换对话/改模型时调用） */
+  function persistSessionModelBinding(sessionId = currentSessionId.value) {
+    const characterId = currentCharacter.value?.id
+    if (!characterId || !sessionId) return
+    const binding = JSON.parse(JSON.stringify(getSessionModelBinding()))
+    updateSessionMetaInList(sessionId, { modelBinding: binding })
+    updateChatSessionModelBinding(characterId, sessionId, binding).catch(err => {
+      console.error('Failed to persist session model binding:', err)
+    })
+  }
+
+  /**
+   * 切换对话时应用该对话自己的模型设置。
+   * 没有绑定过的老对话，沿用当前（全局）设置，不改动用户的选择。
+   */
+  function applySessionModelBinding(sessionId: string) {
+    const binding = sessions.value.find(s => s.id === sessionId)?.modelBinding
+
+    // 老对话没有绑定：沿用当前全局设置，并立即固化，避免之后被其他对话带跑
+    if (!binding) {
+      persistSessionModelBinding(sessionId)
+      return
+    }
+
+    if (typeof binding.useCustomModel === 'boolean') {
+      useCustomModel.value = config.backendEnabled ? binding.useCustomModel : true
+    }
+    if (binding.selectedModel !== undefined) {
+      selectedModel.value = binding.selectedModel
+    }
+    if (binding.customConfigId !== undefined) {
+      customConfigId.value = binding.customConfigId
+    }
+    if (binding.customModel) {
+      customModelConfig.value = customModelConfig.value
+        ? { ...customModelConfig.value, default_model: binding.customModel }
+        : customModelConfig.value
+    }
+  }
+
   function setSelectedModel(modelId: string) {
     selectedModel.value = modelId
     localStorage.setItem('role_play_selected_model', modelId)
     lastSelectedModel.value = modelId
+    persistSessionModelBinding()
   }
 
   function setUseCustomModel(use: boolean) {
     const nextValue = config.backendEnabled ? use : true
     useCustomModel.value = nextValue
     localStorage.setItem('role_play_use_custom_model', nextValue.toString())
+    persistSessionModelBinding()
   }
 
   function setCustomModelConfig(config: CustomModelConfig | null) {
@@ -402,6 +457,13 @@ const globalDefaultModel = ref('')
     } else {
       localStorage.removeItem('role_play_custom_model_config')
     }
+    persistSessionModelBinding()
+  }
+
+  /** 记录当前使用的自定义模型配置（配置 ID，来自 modelConfig store） */
+  function setCustomConfigId(id: string) {
+    customConfigId.value = id
+    persistSessionModelBinding()
   }
 
   function setLastCharacterId(id: string) {
@@ -759,6 +821,7 @@ const globalDefaultModel = ref('')
         currentSessionId.value = activeStream.sessionId
         setActiveChatSessionId(currentCharacter.value.id, activeStream.sessionId)
       }
+      applySessionModelBinding(currentSessionId.value)
       messages.value = [...activeStream.messages]
       streamingContent.value = activeStream.streamingContent
       currentWaitTime.value = activeStream.currentWaitTime
@@ -769,6 +832,7 @@ const globalDefaultModel = ref('')
 
       await loadSessionsForCharacter(currentCharacter.value.id)
       await reloadMessagesFromSession(currentCharacter.value.id)
+      applySessionModelBinding(currentSessionId.value)
     }
     isLoading.value = false
   }
@@ -790,11 +854,16 @@ const globalDefaultModel = ref('')
       if (!sessions.value.some(s => s.id === sessionId)) return false
     }
 
+    // 切换前把当前对话的模型设置写回它自己
+    persistSessionModelBinding()
+
     currentSessionId.value = sessionId
     setActiveChatSessionId(characterId, sessionId)
     isLoading.value = true
     try {
       await reloadMessagesFromSession(characterId)
+      // 应用目标对话自己的模型设置，互不影响
+      applySessionModelBinding(sessionId)
     } finally {
       isLoading.value = false
     }
@@ -821,11 +890,19 @@ const globalDefaultModel = ref('')
         }]
       : []
 
-    const session = await createChatSession(characterId, greeting, title)
+    const session = await createChatSession(
+      characterId,
+      greeting,
+      title,
+      JSON.parse(JSON.stringify(getSessionModelBinding()))
+    )
     await loadSessionsForCharacter(characterId)
     currentSessionId.value = session.id
     setActiveChatSessionId(characterId, session.id)
     await reloadMessagesFromSession(characterId)
+    // 新对话沿用创建时的模型设置，并确保已落库
+    applySessionModelBinding(session.id)
+    persistSessionModelBinding(session.id)
     cancelSuggestions()
     return session
   }
@@ -842,12 +919,14 @@ const globalDefaultModel = ref('')
       return null
     }
 
+    persistSessionModelBinding()
     const newSession = await duplicateChatSession(characterId, sourceId, title)
     if (!newSession) return null
     await loadSessionsForCharacter(characterId)
     currentSessionId.value = newSession.id
     setActiveChatSessionId(characterId, newSession.id)
     await reloadMessagesFromSession(characterId)
+    applySessionModelBinding(newSession.id)
     cancelSuggestions()
     return newSession
   }
@@ -874,7 +953,11 @@ const globalDefaultModel = ref('')
     const wasActive = currentSessionId.value === sessionId
     const remaining = await deleteChatSession(characterId, sessionId)
     if (remaining.length === 0) {
-      await resetChatSessions(characterId, makeGreetingMessage() as any)
+      await resetChatSessions(
+        characterId,
+        makeGreetingMessage() as any,
+        JSON.parse(JSON.stringify(getSessionModelBinding()))
+      )
       await loadSessionsForCharacter(characterId)
     } else if (wasActive) {
       await loadSessionsForCharacter(characterId)
@@ -886,6 +969,7 @@ const globalDefaultModel = ref('')
       sessions.value = [...remaining].sort((a, b) => b.updatedAt - a.updatedAt)
     }
     await reloadMessagesFromSession(characterId)
+    if (wasActive) applySessionModelBinding(currentSessionId.value)
     cancelSuggestions()
     return true
   }
@@ -949,6 +1033,13 @@ const globalDefaultModel = ref('')
       currentWaitTime: '0.0'
     }
 
+    // 生成开始时快照本对话的模型设置，避免生成过程中被改动影响
+    const streamUseCustomModel = useCustomModel.value
+    const streamCustomConfig = customModelConfig.value
+      ? JSON.parse(JSON.stringify(customModelConfig.value))
+      : null
+    const streamBuiltinModel = selectedModel.value || globalDefaultModel.value
+
     backgroundStreams.value = new Map(backgroundStreams.value).set(characterId, ctx)
     startTimerFor(ctx)
     syncStreamToView(characterId)
@@ -958,9 +1049,9 @@ const globalDefaultModel = ref('')
 
       const contextResult = await buildLocalContext(historyForApi, userMessageContent)
 
-      if (useCustomModel.value && customModelConfig.value) {
+      if (streamUseCustomModel && streamCustomConfig) {
         const asyncIterator = streamChat(
-          customModelConfig.value,
+          streamCustomConfig,
           contextResult.messages,
           { temperature: contextResult.temperature },
           ctx.abortController.signal
@@ -992,10 +1083,7 @@ const globalDefaultModel = ref('')
           return
         }
         
-        let modelToUse = selectedModel.value
-        if (!modelToUse) {
-          modelToUse = globalDefaultModel.value
-        }
+        const modelToUse = streamBuiltinModel
 
         const asyncIterator = v1Api.chatCompletions(
           {
@@ -1371,9 +1459,11 @@ const globalDefaultModel = ref('')
     if (!currentCharacter.value) return
     const characterId = currentCharacter.value.id
     if (backgroundStreams.value.has(characterId)) abortStream(characterId)
-    await resetChatSessions(characterId, makeGreetingMessage() as any)
+    const binding = JSON.parse(JSON.stringify(getSessionModelBinding()))
+    await resetChatSessions(characterId, makeGreetingMessage() as any, binding)
     await loadSessionsForCharacter(characterId)
     await reloadMessagesFromSession(characterId)
+    applySessionModelBinding(currentSessionId.value)
   }
 
   function downloadChatFile(content: string, extension: 'jsonl' | 'txt', type: string) {
@@ -1563,6 +1653,8 @@ const globalDefaultModel = ref('')
     setUseCustomModel,
     customModelConfig,
     setCustomModelConfig,
+    customConfigId,
+    setCustomConfigId,
     backgroundStreams,
     isAnonymous,
     canUseBuiltInModel,

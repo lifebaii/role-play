@@ -194,6 +194,9 @@ export interface ChatMessages {
     switchTo: string
     openList: string
     noPreview: string
+    model: string
+    onlyThisChat: string
+    builtinModel: string
   }
   menu: {
     newChat: string

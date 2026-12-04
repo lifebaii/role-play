@@ -366,6 +366,17 @@ const CHAT_SESSION_INDEX_PREFIX = 'silly_tavern_chat_index_'
 const CHAT_SESSION_MESSAGE_PREFIX = 'silly_tavern_chat_session_'
 const ACTIVE_CHAT_KEY_PREFIX = 'role_play_active_chat_'
 
+/**
+ * 每个对话独立绑定的模型设置。
+ * 只保存「选哪个」，不保存 API Key 等敏感信息（自定义配置通过 customConfigId 引用）。
+ */
+export interface ChatModelBinding {
+  useCustomModel: boolean
+  selectedModel?: string
+  customConfigId?: string
+  customModel?: string
+}
+
 export interface ChatSessionMeta {
   id: string
   title: string
@@ -373,6 +384,7 @@ export interface ChatSessionMeta {
   updatedAt: number
   messageCount: number
   preview?: string
+  modelBinding?: ChatModelBinding
 }
 
 export interface ChatSessionDetail {
@@ -491,7 +503,8 @@ export async function getChatSessions(characterId: string): Promise<ChatSessionM
 export async function createChatSession(
   characterId: string,
   messages: ChatMessage[] = [],
-  title = ''
+  title = '',
+  modelBinding?: ChatModelBinding
 ): Promise<ChatSessionMeta> {
   const sessions = await getChatSessions(characterId)
   const now = Date.now()
@@ -501,7 +514,8 @@ export async function createChatSession(
     createdAt: now,
     updatedAt: now,
     messageCount: messages.length,
-    preview: buildChatPreview(messages)
+    preview: buildChatPreview(messages),
+    ...(modelBinding ? { modelBinding } : {})
   }
 
   await dbSet(chatSessionMessageKey(session.id), messages.map(m => JSON.parse(JSON.stringify(m))))
@@ -581,6 +595,18 @@ export async function renameChatSession(characterId: string, sessionId: string, 
   await writeChatSessionIndex(characterId, sessions)
 }
 
+export async function updateChatSessionModelBinding(
+  characterId: string,
+  sessionId: string,
+  modelBinding: ChatModelBinding | undefined
+): Promise<void> {
+  const sessions = await getChatSessions(characterId)
+  const index = sessions.findIndex(s => s.id === sessionId)
+  if (index < 0) return
+  sessions[index] = { ...sessions[index], modelBinding }
+  await writeChatSessionIndex(characterId, sessions)
+}
+
 export async function duplicateChatSession(
   characterId: string,
   sessionId: string,
@@ -589,7 +615,15 @@ export async function duplicateChatSession(
   const detail = await getChatSession(characterId, sessionId)
   if (!detail) return null
   const copyTitle = title !== undefined ? title : detail.session.title
-  return createChatSession(characterId, detail.messages.map(m => JSON.parse(JSON.stringify(m))), copyTitle)
+  const binding = detail.session.modelBinding
+    ? JSON.parse(JSON.stringify(detail.session.modelBinding))
+    : undefined
+  return createChatSession(
+    characterId,
+    detail.messages.map(m => JSON.parse(JSON.stringify(m))),
+    copyTitle,
+    binding
+  )
 }
 
 export async function deleteChatSession(characterId: string, sessionId: string): Promise<ChatSessionMeta[]> {
@@ -624,7 +658,8 @@ export async function clearAllChatSessions(characterId: string): Promise<void> {
 /** 清空角色的所有对话并重置为一个空白对话 */
 export async function resetChatSessions(
   characterId: string,
-  messages: ChatMessage[] = []
+  messages: ChatMessage[] = [],
+  modelBinding?: ChatModelBinding
 ): Promise<ChatSessionMeta> {
   const sessions = (await readChatSessionIndex(characterId)) || []
   for (const session of sessions) {
@@ -639,7 +674,8 @@ export async function resetChatSessions(
     createdAt: now,
     updatedAt: now,
     messageCount: messages.length,
-    preview: buildChatPreview(messages)
+    preview: buildChatPreview(messages),
+    ...(modelBinding ? { modelBinding } : {})
   }
   await dbSet(chatSessionMessageKey(session.id), messages.map(m => JSON.parse(JSON.stringify(m))))
   await writeChatSessionIndex(characterId, [session])

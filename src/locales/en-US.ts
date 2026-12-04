@@ -195,6 +195,9 @@ const enUS: LocaleMessages = {
       copySuffix: 'copy',
       switchTo: 'Switch to this conversation',
       openList: 'Conversations',
+      onlyThisChat: 'This chat only',
+      model: 'Model used by this conversation',
+      builtinModel: 'Built-in',
       noPreview: 'No messages yet',
     },
     menu: {

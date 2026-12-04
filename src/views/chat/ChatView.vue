@@ -128,7 +128,15 @@
           @click="showMenuDropdown = false"
         >
           <div class="px-4 py-3 border-b border-theme-border mb-1" @click.stop>
-            <div class="text-xs font-semibold text-theme-text-secondary mb-2 uppercase tracking-wider">{{ t('chat.selectService') }}</div>
+            <div class="text-xs font-semibold text-theme-text-secondary mb-2 uppercase tracking-wider flex items-center justify-between gap-2">
+              <span>{{ t('chat.selectService') }}</span>
+              <span
+                v-if="chatStore.currentSessionId"
+                class="rounded-full bg-[var(--theme-primary)]/10 px-2 py-0.5 text-[10px] font-semibold normal-case tracking-normal text-[var(--theme-primary)]"
+              >
+                {{ t('chat.sessions.onlyThisChat') }}
+              </span>
+            </div>
             <select
               :value="getCurrentServiceValue()"
               @change.stop="handleServiceSelectNew($event)"
@@ -202,9 +210,10 @@
               </template>
               <template v-else>
                 <SearchableSelect
-                v-model="chatStore.selectedModel"
+                :model-value="chatStore.selectedModel"
                 :options="getBuiltinModelOptions"
                 :placeholder="t('model.searchOrSelectModel')"
+                @update:model-value="handleSelectBuiltinModel"
               />
               </template>
             </template>
@@ -1114,6 +1123,11 @@ function getCurrentServiceValue() {
     return `config:${modelConfigStore.configs[0].id}`
   }
   return 'builtin'
+}
+
+// 选择内置模型：写入当前对话
+function handleSelectBuiltinModel(modelId: string) {
+  chatStore.setSelectedModel(modelId)
 }
 
 // 处理服务选择

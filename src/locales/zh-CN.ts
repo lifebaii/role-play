@@ -195,6 +195,9 @@ const zhCN: LocaleMessages = {
       copySuffix: '副本',
       switchTo: '切换到该对话',
       openList: '对话列表',
+      onlyThisChat: '仅本对话',
+      model: '该对话使用的模型',
+      builtinModel: '内置模型',
       noPreview: '暂无消息',
     },
     menu: {
