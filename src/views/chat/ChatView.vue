@@ -152,22 +152,13 @@
             </select>
 
             <template v-if="chatStore.useCustomModel || !showAuthEntry">
-              <select
-                :value="chatStore.customModelConfig?.default_model || ''"
-                @change.stop="updateCustomModelConfig('default_model', ($event.target as HTMLSelectElement).value)"
-                class="w-full px-3 py-2 text-sm border border-theme-border rounded-xl select-field focus:ring-2 focus:ring-[var(--theme-primary)] focus:border-[var(--theme-primary)]"
-              >
-                <option value="">选择模型</option>
-                <option
-                  v-if="chatStore.customModelConfig?.default_model && !availableCustomModels.includes(chatStore.customModelConfig.default_model)"
-                  :value="chatStore.customModelConfig.default_model"
-                >
-                  {{ chatStore.customModelConfig.default_model }}（手动）
-                </option>
-                <option v-for="model in availableCustomModels" :key="model" :value="model">
-                  {{ model }}
-                </option>
-              </select>
+              <SearchableSelect
+                :model-value="chatStore.customModelConfig?.default_model || ''"
+                :options="getCustomModelOptions"
+                :placeholder="t('model.searchOrSelectModel')"
+                allow-custom-value
+                @update:model-value="updateCustomModelConfig('default_model', $event)"
+              />
               <button
                 @click.stop="showCustomModelConfig = true; showMenuDropdown = false"
                 class="w-full mt-2 px-3 py-2 text-sm bg-[var(--theme-primary)]/10 text-[var(--theme-primary)] rounded-xl hover:bg-[var(--theme-primary)]/20 transition-all flex items-center justify-center gap-1"

@@ -36,17 +36,32 @@ export function useCustomModel() {
     }
   }
 
-  function syncActiveConfigToChat() {
+  /**
+   * 把当前激活的自定义配置同步到 chat store（API 凭据 + 当前生效模型）。
+   *
+   * - 不传 modelOverride 时：保留 chatStore 当前已生效的模型，只更新凭据。
+   *   这样切换/恢复会话时由 applySessionModelBinding 设置的模型不会被覆盖，
+   *   编辑配置里的 API Key / 地址也不会意外改动当前对话的模型。
+   * - 传入 modelOverride 时：显式把生效模型改成该值（用户主动选模型、
+   *   切换配置、初始化等场景）。
+   *
+   * 注意：绝不能无条件用 currentSession.modelBinding.customModel 覆盖生效模型。
+   * 旧实现每次 sync 都读对话绑定、而 sync 自身又通过 setCustomModelConfig →
+   * persistSessionModelBinding 把结果写回该绑定，形成自锁：用户一旦选了新模型，
+   * 旧绑定值就会立刻把新选择顶回去，表现为「选择模型时不能切换」。
+   */
+  function syncActiveConfigToChat(modelOverride?: string) {
     const config = toChatConfig(modelConfigStore.activeConfig)
     if (!config) {
       chatStore.setCustomModelConfig(null)
       return
     }
-    // 对话可能单独指定过模型，不能被配置的默认模型覆盖
-    const boundModel = chatStore.currentSession?.modelBinding?.customModel
+    const model = modelOverride !== undefined
+      ? modelOverride
+      : (chatStore.customModelConfig?.default_model || config.default_model)
     chatStore.setCustomModelConfig(
-      boundModel && config.default_model !== boundModel
-        ? { ...config, default_model: boundModel }
+      model !== config.default_model
+        ? { ...config, default_model: model }
         : config,
     )
   }
@@ -59,7 +74,7 @@ export function useCustomModel() {
     const config = modelConfigStore.addConfig(name ? { name } : undefined)
     modelConfigStore.setActive(config.id)
     selectedConfigId.value = config.id
-    syncActiveConfigToChat()
+    syncActiveConfigToChat(config.default_model)
     return config
   }
 
@@ -88,8 +103,19 @@ export function useCustomModel() {
           modelConfigStore.setActive(modelConfigStore.activeConfig.id)
         }
 
-        selectedConfigId.value = modelConfigStore.activeConfigId
-        syncActiveConfigToChat()
+        // 当前对话若已绑定某个配置，恢复该配置与它绑定的模型
+        const binding = chatStore.currentSession?.modelBinding
+        const boundConfigId = binding?.customConfigId
+        if (boundConfigId && modelConfigStore.configs.some(c => c.id === boundConfigId)) {
+          modelConfigStore.setActive(boundConfigId)
+          selectedConfigId.value = boundConfigId
+        } else {
+          selectedConfigId.value = modelConfigStore.activeConfigId
+        }
+        const initialModel = binding?.customModel
+          ?? modelConfigStore.activeConfig?.default_model
+          ?? ''
+        syncActiveConfigToChat(initialModel)
         // 未选中角色/对话时这里不会落库，仅作为默认绑定的来源
         chatStore.setCustomConfigId(modelConfigStore.activeConfigId || '')
       })()
@@ -114,7 +140,8 @@ export function useCustomModel() {
     const activeConfig = await ensureActiveConfig()
     const update: Partial<ModelConfig> = { [field]: value }
     modelConfigStore.updateConfig(activeConfig.id, update)
-    syncActiveConfigToChat()
+    // 用户主动选择模型时把新模型设为当前生效模型；改其它字段则保留生效模型
+    syncActiveConfigToChat(field === 'default_model' ? value : undefined)
     fetchModelsError.value = ''
   }
 
@@ -136,7 +163,7 @@ export function useCustomModel() {
     if (!modelConfigStore.removeConfig(id)) return
     if (modelConfigStore.configs.length === 0) createEmptyConfig()
     selectedConfigId.value = modelConfigStore.activeConfigId
-    syncActiveConfigToChat()
+    syncActiveConfigToChat(modelConfigStore.activeConfig?.default_model || '')
     fetchModelsError.value = ''
   }
 
@@ -153,10 +180,14 @@ export function useCustomModel() {
     fetchModelsError.value = ''
     try {
       const models = await modelConfigStore.refreshModelList(targetConfig.id)
+      let autoSelectedModel: string | undefined
       if (!targetConfig.default_model && models[0]) {
         modelConfigStore.updateConfig(targetConfig.id, { default_model: models[0].id })
+        autoSelectedModel = models[0].id
       }
-      if (targetConfig.id === modelConfigStore.activeConfigId) syncActiveConfigToChat()
+      if (targetConfig.id === modelConfigStore.activeConfigId) {
+        syncActiveConfigToChat(autoSelectedModel)
+      }
     } catch (error: any) {
       fetchModelsError.value = error?.message || '获取模型列表失败，请检查配置'
     } finally {
@@ -172,7 +203,8 @@ export function useCustomModel() {
     // 记录到当前对话，实现「每个对话独立模型」
     chatStore.setCustomConfigId(configId)
     fetchModelsError.value = ''
-    syncActiveConfigToChat()
+    // 切换配置时，当前对话改用新配置自身的默认模型
+    syncActiveConfigToChat(modelConfigStore.activeConfig?.default_model || '')
   }
 
   async function switchToBuiltinModel() {
@@ -209,13 +241,15 @@ export function useCustomModel() {
     }
   })
 
+  // 激活配置的凭据（或模型定义）变化时同步凭据，保留当前对话已生效的模型
   watch(
     () => modelConfigStore.activeConfig,
     () => syncActiveConfigToChat(),
     { deep: true },
   )
 
-  // 对话绑定的自定义配置发生切换时，激活对应配置并同步到 chat store
+  // 会话绑定的配置 ID 变化时（切换/恢复对话），激活对应配置并同步；
+  // 这里保留 applySessionModelBinding 已设置的、该对话自己的模型
   watch(
     () => chatStore.customConfigId,
     (configId) => {

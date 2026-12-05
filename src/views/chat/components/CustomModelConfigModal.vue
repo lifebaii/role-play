@@ -279,7 +279,8 @@
               <div class="flex flex-col sm:flex-row gap-2">
                   <SearchableSelect
                     v-if="selectedConfig"
-                    v-model="selectedConfig.default_model"
+                    :model-value="selectedConfig.default_model"
+                    @update:model-value="updateSelectedConfig('default_model', $event)"
                     :options="getModelOptions"
                     :placeholder="t('model.searchOrSelectModel')"
                     :disabled="isFetchingModels"
@@ -407,6 +408,7 @@ const emit = defineEmits<{
   (e: 'toggleUseCustomModel'): void
   (e: 'updateConfig', field: string, value: string): void
   (e: 'fetchModels', configId: string): void
+  (e: 'select-config', configId: string): void
 }>()
 
 // 从父组件接收的 composable 方法
@@ -474,6 +476,10 @@ function addNewConfig() {
 function updateSelectedConfig(field: keyof ModelConfig, value: any) {
   if (!localSelectedConfigId.value) return
   modelConfigStore.updateConfig(localSelectedConfigId.value, { [field]: value })
+  // 编辑的是当前激活配置时，把模型选择同步到当前对话的生效模型
+  if (field === 'default_model' && modelConfigStore.activeConfigId === localSelectedConfigId.value) {
+    emit('updateConfig', 'default_model', value)
+  }
 }
 
 async function applyQuickConfig(rawText = quickConfigText.value) {
@@ -528,7 +534,8 @@ async function fetchModelsForSelectedConfig() {
 
 function useThisConfig() {
   if (!localSelectedConfigId.value) return
-  modelConfigStore.setActive(localSelectedConfigId.value)
+  // 走完整的激活流程：设置激活配置 + 当前对话绑定 + 同步生效模型
+  emit('select-config', localSelectedConfigId.value)
 }
 
 function setAsDefault() {

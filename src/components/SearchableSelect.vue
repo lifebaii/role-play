@@ -98,7 +98,10 @@ watch(() => props.options, () => {
 
 watch(searchText, () => {
   updateFilteredOptions()
-  highlightedIndex.value = filteredOptions.value.length > 0 ? 0 : -1
+  // 仅当输入内容精确匹配某个选项时才默认高亮，否则保持 -1：
+  // 这样回车会提交用户手输的自定义模型名，而不会误选第一个模糊匹配项
+  const exactMatch = props.options.some(option => option.value === searchText.value)
+  highlightedIndex.value = exactMatch && filteredOptions.value.length > 0 ? 0 : -1
 })
 
 // 当 modelValue 变化时，更新显示文本
@@ -113,19 +116,33 @@ function selectOption(option: SearchableSelectOption) {
   isOpen.value = false
 }
 
+/** 提交用户手动输入的自定义值（失焦或回车时），避免逐字符触发持久化 */
+function commitCustomValue() {
+  if (!props.allowCustomValue) return
+  const value = searchText.value.trim()
+  const exactMatch = props.options.find(option => option.value === value)
+  if (exactMatch) {
+    if (exactMatch.value !== props.modelValue) emit('update:modelValue', exactMatch.value)
+    return
+  }
+  if (value !== props.modelValue) emit('update:modelValue', value)
+}
+
 function handleInput() {
-  // 如果用户输入的内容完全匹配某个选项的 value，则选择该选项
+  // 输入过程中只在「完全匹配某个选项」时即时选中；
+  // 自定义值不在每个字符都 emit，否则会逐字符把中间态写入配置和对话绑定
   const exactMatch = props.options.find(option => option.value === searchText.value)
   if (exactMatch) {
     emit('update:modelValue', exactMatch.value)
-  } else if (props.allowCustomValue) {
-    emit('update:modelValue', searchText.value)
   }
 }
 
 function handleEnter() {
   if (highlightedIndex.value >= 0 && filteredOptions.value[highlightedIndex.value]) {
     selectOption(filteredOptions.value[highlightedIndex.value])
+  } else {
+    commitCustomValue()
+    isOpen.value = false
   }
 }
 
@@ -145,6 +162,7 @@ function handleBlur() {
   // 使用 setTimeout 避免 blur 事件在 mousedown 之前触发
   setTimeout(() => {
     isOpen.value = false
+    commitCustomValue()
   }, 200)
 }
 
