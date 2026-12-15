@@ -4,7 +4,7 @@
       ref="messagesContainer"
       data-scrollable="true"
       class="absolute inset-0 overflow-y-auto overflow-x-hidden px-2 sm:px-4 space-y-4 overscroll-contain"
-      style="padding-top: calc(3.5rem + env(safe-area-inset-top, 0px)); padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px) + (100vh - 100dvh)); -webkit-overflow-scrolling: touch;"
+      style="padding-top: calc(3.5rem + env(safe-area-inset-top, 0px)); padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px)); -webkit-overflow-scrolling: touch;"
       @click="$emit('click')"
     >
       <div class="h-0"></div>
@@ -184,6 +184,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const messagesContainer = ref<HTMLElement | null>(null)
+let viewportObserver: ResizeObserver | undefined
 let scrollTimeout: ReturnType<typeof setTimeout> | null = null
 let hideButtonsTimeout: ReturnType<typeof setTimeout> | null = null
 let isRestoringScroll = false
@@ -402,8 +403,21 @@ watch(() => chatStore.isStreaming, (isStreaming, wasStreaming) => {
 })
 
 onMounted(() => {
-  if (messagesContainer.value) {
-    messagesContainer.value.addEventListener('scroll', handleScroll, { passive: true })
+  const container = messagesContainer.value
+  if (container) {
+    container.addEventListener('scroll', handleScroll, { passive: true })
+    let previousHeight = container.clientHeight
+    viewportObserver = new ResizeObserver(() => {
+      const { clientHeight, scrollHeight, scrollTop } = container
+      const oldHeight = previousHeight
+      previousHeight = clientHeight
+      // 用缩小前的高度判断是否贴底。视口扩大时浏览器会自动限制 scrollTop。
+      if (!clientHeight || clientHeight >= oldHeight || props.isLoadingMore || chatStore.isLoading) return
+      if (scrollHeight - scrollTop - oldHeight <= 20) {
+        container.scrollTop = scrollHeight - clientHeight
+      }
+    })
+    viewportObserver.observe(container)
   }
   // 如果角色已加载且不在加载中，立即恢复滚动位置
   // （正常流程由 isLoading watcher 处理，此处处理组件重建等边界情况）
@@ -418,6 +432,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  viewportObserver?.disconnect()
   if (messagesContainer.value) {
     messagesContainer.value.removeEventListener('scroll', handleScroll)
   }

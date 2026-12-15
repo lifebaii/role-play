@@ -38,10 +38,13 @@
         </button>
         <template v-else>
           <button
+            v-if="showSuggestionButton"
             type="button"
             @click="handleSuggestionButtonClick"
             class="rounded-2xl flex-shrink-0 font-semibold flex items-center justify-center gap-2 transition-all duration-200 btn-fixed"
-            :class="isGeneratingSuggestions ? 'chat-btn-stop' : (autoFetchSuggestions && suggestions.length > 0 ? 'chat-btn-success' : 'chat-btn')"
+            :class="isGeneratingSuggestions ? 'chat-btn-stop' : (suggestions.length > 0 ? 'chat-btn-success' : 'chat-btn')"
+            :aria-label="isGeneratingSuggestions ? t('chat.stop') : t('chat.suggestions')"
+            :aria-expanded="showSuggestions"
             :title="getSuggestionButtonTitle"
           >
             <div v-if="isGeneratingSuggestions" class="w-5 h-5 flex items-center justify-center">
@@ -88,7 +91,7 @@ const props = defineProps<{
   showSuggestions: boolean
   suggestions: string[]
   isGeneratingSuggestions: boolean
-  autoFetchSuggestions: boolean
+  showSuggestionButton: boolean
   currentModel?: string
   modelOptions?: ModelPickerOption[]
   activeConfigId?: string

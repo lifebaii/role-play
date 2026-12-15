@@ -110,7 +110,7 @@
             <button
               ref="menuButtonRef"
               :aria-expanded="showMenuDropdown"
-              :aria-label="t('chat.selectService')"
+              :aria-label="t('common.more')"
               @click="showMenuDropdown = !showMenuDropdown"
               class="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-theme-text-primary dark:text-gray-200 rounded-xl flex-shrink-0 transition-all bg-white/70 dark:bg-black/50 border border-white/30 dark:border-white/10 hover:bg-white/85 dark:hover:bg-black/70"
               style="backdrop-filter: blur(1px); -webkit-backdrop-filter: blur(1px);"
@@ -129,105 +129,25 @@
           class="absolute right-2 sm:right-4 w-48 sm:w-52 menu-dropdown rounded-2xl shadow-xl shadow-[var(--theme-shadow)] border border-theme-border py-2 z-50"
           @click="showMenuDropdown = false"
         >
-          <div class="px-4 py-3 border-b border-theme-border mb-1" @click.stop>
-            <div class="text-xs font-semibold text-theme-text-secondary mb-2 uppercase tracking-wider flex items-center justify-between gap-2">
-              <span>{{ t('chat.selectService') }}</span>
-              <span
-                v-if="chatStore.currentSessionId"
-                class="rounded-full bg-[var(--theme-primary)]/10 px-2 py-0.5 text-[10px] font-semibold normal-case tracking-normal text-[var(--theme-primary)]"
-              >
-                {{ t('chat.sessions.onlyThisChat') }}
-              </span>
-            </div>
-            <select
-              :value="getCurrentServiceValue()"
-              @change.stop="handleServiceSelectNew($event)"
-              class="w-full px-3 py-2 text-sm border border-theme-border rounded-xl select-field focus:ring-2 focus:ring-[var(--theme-primary)] focus:border-[var(--theme-primary)] mb-3"
-            >
-              <template v-if="showAuthEntry">
-                <option value="builtin">{{ t('chat.builtinService') }}</option>
-              </template>
-              <option v-for="config in modelConfigStore.configs" :key="config.id" :value="`config:${config.id}`">
-                {{ config.name || config.default_model || t('chat.unnamedConfig') }}{{ config.is_default ? ` (${t('model.isDefault')})` : '' }}
-              </option>
-              <option value="add-config">➕ {{ t('model.addNewConfig') }}</option>
-            </select>
-
-            <template v-if="chatStore.useCustomModel || !showAuthEntry">
-              <SearchableSelect
-                :model-value="chatStore.customModelConfig?.default_model || ''"
-                :options="getCustomModelOptions"
-                :placeholder="t('model.searchOrSelectModel')"
-                allow-custom-value
-                @update:model-value="updateCustomModelConfig('default_model', $event)"
-              />
-              <button
-                @click.stop="showCustomModelConfig = true; showMenuDropdown = false"
-                class="w-full mt-2 px-3 py-2 text-sm bg-[var(--theme-primary)]/10 text-[var(--theme-primary)] rounded-xl hover:bg-[var(--theme-primary)]/20 transition-all flex items-center justify-center gap-1"
-              >
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
-                </svg>
-                {{ t('chat.manageConfig') }}
-              </button>
-            </template>
-            <template v-else>
-              <template v-if="isLoadingBuiltinModels">
-                <div class="flex items-center justify-center py-2 text-sm text-theme-text-secondary">
-                  <svg class="w-4 h-4 animate-spin mr-2" viewBox="0 0 24 24">
-                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"/>
-                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"/>
-                  </svg>
-                  {{ t('chat.loadingModels') }}
-                </div>
-              </template>
-              <template v-else-if="userStore.isAnonymous">
-                <div class="text-sm text-theme-text-secondary mb-2">
-                  {{ t('auth.loginError') }}
-                </div>
-                <button
-                  @click.stop="userStore.requireLogin()"
-                  class="w-full px-3 py-2 text-sm bg-gradient-to-r from-[var(--theme-primary)] to-[var(--theme-secondary)] text-white rounded-xl hover:opacity-90 transition-all flex items-center justify-center gap-1"
-                >
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                  </svg>
-                    {{ t('auth.login') }}
-                  </button>
-              </template>
-              <template v-else-if="chatStore.uniqueModels.length === 0">
-                <div class="text-sm text-theme-text-secondary mb-2">
-                  {{ t('model.noModels') }}
-                </div>
-              </template>
-              <template v-else>
-                <SearchableSelect
-                :model-value="chatStore.selectedModel"
-                :options="getBuiltinModelOptions"
-                :placeholder="t('model.searchOrSelectModel')"
-                @update:model-value="handleSelectBuiltinModel"
-              />
-              </template>
-            </template>
-          </div>
           <button
-            @click.stop="toggleAutoSuggestions"
+            role="switch"
+            :aria-checked="showSuggestionButton"
+            @click.stop="toggleSuggestionButton"
             class="w-full px-4 py-2.5 text-left text-sm menu-dropdown-item flex items-center gap-3 transition-all"
           >
-            <div :class="autoFetchSuggestions 
+            <div :class="showSuggestionButton
               ? 'w-7 h-7 rounded-lg bg-gradient-to-r from-[var(--theme-success)] to-[var(--theme-success-light)] flex items-center justify-center text-white shadow-lg shadow-[var(--theme-success)]/25' 
               : 'w-7 h-7 rounded-lg bg-[var(--theme-card-hover)] flex items-center justify-center text-theme-text-secondary'">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>
               </svg>
             </div>
-            <span :class="autoFetchSuggestions ? 'text-theme-text-primary' : 'text-theme-text-secondary'">
-      {{ t('chat.autoFetchSuggestions') }}
-    </span>
+            <span :class="showSuggestionButton ? 'text-theme-text-primary' : 'text-theme-text-secondary'">
+              {{ t('chat.suggestions') }}
+            </span>
             <div class="ml-auto flex items-center">
-              <div :class="autoFetchSuggestions ? 'w-10 h-5 bg-[var(--theme-success)] rounded-full relative' : 'w-10 h-5 bg-[var(--theme-card-hover)] rounded-full relative'">
-                <div :class="autoFetchSuggestions ? 'absolute right-0.5 top-0.5 w-4 h-4 bg-white rounded-full shadow-md transition-all' : 'absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full shadow-md transition-all'"></div>
+              <div class="w-10 h-5 rounded-full relative" :class="showSuggestionButton ? 'bg-[var(--theme-success)]' : 'bg-[var(--theme-card-hover)]'">
+                <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full shadow-md transition-transform" :class="{ 'translate-x-5': showSuggestionButton }"></div>
               </div>
             </div>
           </button>
@@ -367,9 +287,9 @@
           :editingIndex="editingIndex >= 0 ? editingIndex - chatStore.displayOffset : -1"
           :editContent="editContent"
           :compiledRegexScripts="compiledRegexScripts"
-          :showSuggestions="chatStore.showSuggestions"
+          :showSuggestions="showSuggestionButton && chatStore.showSuggestions"
           :suggestions="chatStore.suggestions"
-          :isGeneratingSuggestions="chatStore.isGeneratingSuggestions"
+          :isGeneratingSuggestions="showSuggestionButton && chatStore.isGeneratingSuggestions"
           @click="showMenuDropdown = false"
           @load-more="handleLoadMore"
           @copy="copyMessage"
@@ -391,13 +311,13 @@
           :is-streaming="chatStore.isStreaming"
           :show-suggestions="chatStore.showSuggestions"
           :suggestions="chatStore.suggestions"
-          :is-generating-suggestions="chatStore.isGeneratingSuggestions"
-          :auto-fetch-suggestions="autoFetchSuggestions"
+          :is-generating-suggestions="showSuggestionButton && chatStore.isGeneratingSuggestions"
+          :show-suggestion-button="showSuggestionButton"
           @focus="showMenuDropdown = false"
           :current-model="currentPickerModel"
           :model-options="modelPickerOptions"
-          :active-config-id="activeCustomModelConfigId"
-          :active-config-name="activePickerConfigName"
+          :active-config-id="chatStore.useCustomModel ? activeCustomModelConfigId : ''"
+          :active-config-name="chatStore.useCustomModel ? activePickerConfigName : t('chat.builtinService')"
           @selectModel="handlePickerSelectModel"
           @manageModel="handlePickerManageModel"
           @submit="handleSubmit"
@@ -763,7 +683,6 @@ import ChatMessages from './components/ChatMessages.vue'
 import ChatInput from './components/ChatInput.vue'
 import type { ModelPickerOption } from './components/ModelPickerChip.vue'
 import AvatarImage from '@/components/AvatarImage.vue'
-import SearchableSelect from '@/components/SearchableSelect.vue'
 
 const CharacterModal = defineAsyncComponent(() => import('./components/CharacterModal.vue'))
 const UserSettingsModal = defineAsyncComponent(() => import('./components/UserSettingsModal.vue'))
@@ -1050,31 +969,10 @@ const {
   createCustomModelConfig,
   selectCustomModelConfig,
   deleteCustomModelConfig,
-  handleServiceSelect,
   switchToBuiltinModel,
-  setActiveConfig,
   promptForIncompleteConfig,
   loadCustomModelsFromStorage
 } = useCustomModel()
-
-// 内置模型选项
-const getBuiltinModelOptions = computed(() => {
-  const models = chatStore.uniqueModels
-  return models.map(model => ({
-    id: model.id,
-    value: model.id,
-    label: `${model.name}${model.is_default ? ` (${t('model.isDefault')})` : ''}`
-  }))
-})
-
-// 自定义模型选项
-const getCustomModelOptions = computed(() => {
-  const models = availableCustomModels.value
-  return models.map((model: string) => ({
-    value: model,
-    label: model
-  }))
-})
 
 /**
  * 输入框胶囊用的扁平模型列表（跨所有自定义配置）。
@@ -1086,6 +984,18 @@ const getCustomModelOptions = computed(() => {
  */
 const modelPickerOptions = computed<ModelPickerOption[]>(() => {
   const result: ModelPickerOption[] = []
+  // 内置服务没有自定义配置 ID；未登录时保留登录入口。
+  if (showAuthEntry) {
+    const service = t('chat.builtinService')
+    if (userStore.isLoggedIn() && chatStore.uniqueModels.length) {
+      for (const model of chatStore.uniqueModels) {
+        result.push({ configId: '', configName: service, value: model.id, label: model.name })
+      }
+    } else {
+      const label = isLoadingBuiltinModels.value ? t('chat.loadingModels') : service
+      result.push({ configId: '', configName: '', value: '', label })
+    }
+  }
   const seen = new Set<string>()
   for (const cfg of modelConfigStore.configs) {
     const configName = cfg.name || cfg.default_model || cfg.api_url || t('chat.unnamedConfig')
@@ -1124,7 +1034,19 @@ const activePickerConfigName = computed(() => {
 
 /** 选择模型：写入当前会话的模型绑定，整会话生效 */
 async function handlePickerSelectModel(option: ModelPickerOption) {
-  if (option.configId && option.configId !== modelConfigStore.activeConfigId) {
+  if (!option.configId) {
+    if (isLoadingBuiltinModels.value) return
+    if (!userStore.isLoggedIn()) {
+      pendingSwitchToBuiltin.value = true
+      userStore.requireLogin()
+      return
+    }
+    if (chatStore.useCustomModel || !option.value) await switchToBuiltinModel()
+    if (option.value) chatStore.setSelectedModel(option.value)
+    return
+  }
+  pendingSwitchToBuiltin.value = false
+  if (!chatStore.useCustomModel || option.configId !== modelConfigStore.activeConfigId) {
     await selectCustomModelConfig(option.configId)
   }
   await updateCustomModelConfig('default_model', option.value)
@@ -1138,7 +1060,8 @@ const messages = computed(() => chatStore.displayedMessages)
 
 const editingIndex = ref(-1)
   const editContent = ref('')
-  const autoFetchSuggestions = ref(localStorage.getItem('role_play_auto_suggestions') === 'true')
+const suggestionButtonKey = 'role_play_show_suggestion_button'
+const showSuggestionButton = ref(localStorage.getItem(suggestionButtonKey) !== 'false')
   const isLoadingMore = ref(false)
 
 const toastMessage = ref('')
@@ -1168,67 +1091,10 @@ async function handleDeleteCustomModelConfig(id: string) {
   showToast('已删除自定义模型配置', 'success')
 }
 
-function toggleAutoSuggestions() {
-  autoFetchSuggestions.value = !autoFetchSuggestions.value
-  localStorage.setItem('role_play_auto_suggestions', autoFetchSuggestions.value.toString())
-}
-
-// 获取当前选择的服务值
-function getCurrentServiceValue() {
-  if (!chatStore.useCustomModel && showAuthEntry) {
-    return 'builtin'
-  }
-  if (modelConfigStore.activeConfigId) {
-    return `config:${modelConfigStore.activeConfigId}`
-  }
-  // 如果还没有激活的配置，但有配置，选第一个
-  if (modelConfigStore.configs.length > 0) {
-    return `config:${modelConfigStore.configs[0].id}`
-  }
-  return 'builtin'
-}
-
-// 选择内置模型：写入当前对话
-function handleSelectBuiltinModel(modelId: string) {
-  chatStore.setSelectedModel(modelId)
-}
-
-// 处理服务选择
-async function handleServiceSelectNew(event: Event) {
-  const target = event.target as HTMLSelectElement
-  const value = target.value
-  
-  if (value === 'builtin') {
-    if (!userStore.isLoggedIn()) {
-      // 需要登录
-      pendingSwitchToBuiltin.value = true
-      userStore.requireLogin()
-      target.value = getCurrentServiceValue()
-      return
-    }
-    // 切换到内置模型
-    await switchToBuiltinModel()
-  } else if (value.startsWith('config:')) {
-    // 切换到自定义配置
-    const configId = value.replace('config:', '')
-    const config = modelConfigStore.configs.find(c => c.id === configId)
-    if (config) {
-      setActiveConfig(configId)
-      chatStore.setUseCustomModel(true)
-    }
-  } else if (value === 'add-config') {
-    // 添加新配置
-    const newConfig = modelConfigStore.addConfig({
-      name: `${t('model.configName')} ${modelConfigStore.configs.length}`
-    })
-    selectedConfigId.value = newConfig.id
-    setActiveConfig(newConfig.id)
-    chatStore.setUseCustomModel(true)
-    showCustomModelConfig.value = true
-    showMenuDropdown.value = false
-    // 重置选择值
-    target.value = getCurrentServiceValue()
-  }
+function toggleSuggestionButton() {
+  showSuggestionButton.value = !showSuggestionButton.value
+  if (!showSuggestionButton.value) chatStore.cancelSuggestions()
+  localStorage.setItem(suggestionButtonKey, String(showSuggestionButton.value))
 }
 
 function handleLoadMore() {
@@ -1913,39 +1779,6 @@ async function handleSignin() {
   }
 }
 
-let previousIsStreaming = chatStore.isStreaming
-let streamingCharacterId: string | null = null
-
-watch(() => chatStore.isStreaming, (isStreaming) => {
-  if (isStreaming) {
-    streamingCharacterId = chatStore.currentCharacter?.role_play?.id || chatStore.currentCharacter?.id || null
-  }
-  
-  if (previousIsStreaming && !isStreaming && autoFetchSuggestions.value) {
-    setTimeout(() => {
-      if (chatStore.error) return
-      if (chatStore.wasManuallyStopped) return
-      
-      const currentCharId = chatStore.currentCharacter?.role_play?.id || chatStore.currentCharacter?.id
-      if (streamingCharacterId && currentCharId !== streamingCharacterId) {
-        return
-      }
-      
-      const lastMessage = chatStore.messages[chatStore.messages.length - 1]
-      if (!lastMessage || lastMessage.role !== 'assistant') {
-        return
-      }
-      const content = lastMessage.content || ''
-      if (!content.trim() || content.startsWith('[Error:')) {
-        return
-      }
-      
-      fetchSuggestions({ autoShow: true })
-    }, 300)
-  }
-  previousIsStreaming = isStreaming
-})
-
 watch(() => chatStore.error, (newError) => {
   if (newError) {
     showToast(newError, 'error')
@@ -1953,7 +1786,8 @@ watch(() => chatStore.error, (newError) => {
     if (newError.includes('API Key') || 
         newError.includes(t('chat.modelConfig')) ||
         newError.includes(t('chat.apiConfig'))) {
-      showMenuDropdown.value = true
+      showMenuDropdown.value = false
+      handlePickerManageModel()
     }
     
     chatStore.error = null
