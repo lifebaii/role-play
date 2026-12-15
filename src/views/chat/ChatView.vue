@@ -1,5 +1,5 @@
 <template>
-  <div class="chat-container flex bg-[var(--theme-bg-start)]" style="height: 100vh;">
+  <div class="chat-container flex bg-[var(--theme-bg-start)]">
     <div
       v-if="backgroundImageUrl"
       class="chat-background-image"
@@ -109,6 +109,8 @@
             </div>
             <button
               ref="menuButtonRef"
+              :aria-expanded="showMenuDropdown"
+              :aria-label="t('chat.selectService')"
               @click="showMenuDropdown = !showMenuDropdown"
               class="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-theme-text-primary dark:text-gray-200 rounded-xl flex-shrink-0 transition-all bg-white/70 dark:bg-black/50 border border-white/30 dark:border-white/10 hover:bg-white/85 dark:hover:bg-black/70"
               style="backdrop-filter: blur(1px); -webkit-backdrop-filter: blur(1px);"
@@ -124,7 +126,7 @@
 
         <div
           v-if="showMenuDropdown"
-          class="fixed right-2 sm:right-4 top-16 sm:top-20 w-48 sm:w-52 menu-dropdown rounded-2xl shadow-xl shadow-[var(--theme-shadow)] border border-theme-border py-2 z-50"
+          class="absolute right-2 sm:right-4 w-48 sm:w-52 menu-dropdown rounded-2xl shadow-xl shadow-[var(--theme-shadow)] border border-theme-border py-2 z-50"
           @click="showMenuDropdown = false"
         >
           <div class="px-4 py-3 border-b border-theme-border mb-1" @click.stop>
@@ -391,8 +393,13 @@
           :suggestions="chatStore.suggestions"
           :is-generating-suggestions="chatStore.isGeneratingSuggestions"
           :auto-fetch-suggestions="autoFetchSuggestions"
-          :sidebar-open="sidebarOpen"
-          :total-messages-count="chatStore.totalMessagesCount"
+          @focus="showMenuDropdown = false"
+          :current-model="currentPickerModel"
+          :model-options="modelPickerOptions"
+          :active-config-id="activeCustomModelConfigId"
+          :active-config-name="activePickerConfigName"
+          @selectModel="handlePickerSelectModel"
+          @manageModel="handlePickerManageModel"
           @submit="handleSubmit"
           @stop="chatStore.abortStream()"
           @fetch-suggestions="fetchSuggestions"
@@ -715,7 +722,7 @@
 
     <div v-if="isDev" 
          :style="{ left: devMarkerPosition.x + 'px', top: devMarkerPosition.y + 'px' }"
-         class="fixed z-50 cursor-move select-none"
+         class="hidden lg:block fixed z-50 cursor-move select-none"
          @mousedown="startDragDevMarker"
          @touchstart="startDragDevMarker">
       <div class="w-8 h-8 rounded-full shadow-lg flex items-center justify-center font-bold text-xs
@@ -729,7 +736,7 @@
 
     <div 
       v-if="toastMessage" 
-      class="fixed bottom-4 left-1/2 -translate-x-1/2 z-[10000] px-4 py-2 rounded-lg shadow-lg transition-all duration-300 border backdrop-blur-xl"
+      class="absolute bottom-24 pointer-events-none left-1/2 -translate-x-1/2 z-[10000] px-4 py-2 rounded-lg shadow-lg transition-all duration-300 border backdrop-blur-xl"
       :class="toastType === 'success' ? 'bg-[var(--theme-success-bg)] border-[var(--theme-success)]/50 text-[var(--theme-success)]' : 'bg-[var(--theme-danger-bg)] border-[var(--theme-danger)]/50 text-[var(--theme-danger)]'"
     >
       {{ toastMessage }}
@@ -754,6 +761,7 @@ import { userApi, v1Api } from '@/api'
 import ChatSidebar from './components/ChatSidebar.vue'
 import ChatMessages from './components/ChatMessages.vue'
 import ChatInput from './components/ChatInput.vue'
+import type { ModelPickerOption } from './components/ModelPickerChip.vue'
 import AvatarImage from '@/components/AvatarImage.vue'
 import SearchableSelect from '@/components/SearchableSelect.vue'
 
@@ -874,6 +882,12 @@ watch(sidebarOpen, (newValue) => {
   }
 })
 const showMenuDropdown = ref(false)
+watch(showMenuDropdown, open => {
+  if (open && !isPc()) sidebarOpen.value = false
+})
+watch(sidebarOpen, open => {
+  if (open && !isPc()) showMenuDropdown.value = false
+})
 const showUserNameDialog = ref(false)
 const editingUserName = ref('')
 const showRemoveFriendConfirm = ref(false)
@@ -1061,6 +1075,64 @@ const getCustomModelOptions = computed(() => {
     label: model
   }))
 })
+
+/**
+ * 输入框胶囊用的扁平模型列表（跨所有自定义配置）。
+ *
+ * 不能只取 `availableCustomModels`（它只含当前激活配置、且只含「已刷新过的
+ * model 列表」）。用户没点过「获取模型」时 config.models 是空数组，胶囊会
+ * 显示「暂无模型」。这里额外把每个配置的 default_model 合并进来，保证至少
+ * 能看到当前在用/每个配置各自的默认模型。
+ */
+const modelPickerOptions = computed<ModelPickerOption[]>(() => {
+  const result: ModelPickerOption[] = []
+  const seen = new Set<string>()
+  for (const cfg of modelConfigStore.configs) {
+    const configName = cfg.name || cfg.default_model || cfg.api_url || t('chat.unnamedConfig')
+    const ids = new Set<string>()
+    for (const m of cfg.models || []) {
+      if (m?.id) ids.add(m.id)
+    }
+    if (cfg.default_model) ids.add(cfg.default_model)
+    for (const id of ids) {
+      const key = `${cfg.id}:${id}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      result.push({
+        value: id,
+        label: id,
+        configId: cfg.id,
+        configName,
+      })
+    }
+  }
+  return result
+})
+
+/** 胶囊上显示的当前模型名 */
+const currentPickerModel = computed(() => {
+  if (chatStore.useCustomModel) return chatStore.customModelConfig?.default_model || ''
+  return chatStore.selectedModel || ''
+})
+
+/** 胶囊上用于提示的当前配置名 */
+const activePickerConfigName = computed(() => {
+  const cfg = modelConfigStore.activeConfig
+  if (!cfg) return ''
+  return cfg.name || cfg.default_model || cfg.api_url || t('chat.unnamedConfig')
+})
+
+/** 选择模型：写入当前会话的模型绑定，整会话生效 */
+async function handlePickerSelectModel(option: ModelPickerOption) {
+  if (option.configId && option.configId !== modelConfigStore.activeConfigId) {
+    await selectCustomModelConfig(option.configId)
+  }
+  await updateCustomModelConfig('default_model', option.value)
+}
+
+function handlePickerManageModel() {
+  showCustomModelConfig.value = true
+}
 
 const messages = computed(() => chatStore.displayedMessages)
 

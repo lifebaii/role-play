@@ -1,22 +1,35 @@
 <template>
-  <div class="absolute bottom-0 w-full z-20 p-2 sm:p-4 chat-input-area" :style="inputAreaStyle">
+  <div class="absolute bottom-0 w-full z-20 p-2 sm:p-4 chat-input-area">
     <div class="max-w-4xl mx-auto">
-      <form @submit.prevent="handleSubmit" class="flex gap-2 sm:gap-3">
-        <input
-          ref="inputRef"
-          v-model="inputText"
-          type="text"
-          :placeholder="placeholderText"
-          class="flex-1 min-w-0 px-3 py-2 sm:px-5 sm:py-3 rounded-2xl border-2 chat-input-field shadow-lg transition-all duration-200"
-          :disabled="isStreaming"
-          :style="{ visibility: isStreaming ? 'hidden' : 'visible' }"
-          @focus="handleFocus"
-          @blur="handleBlur"
+      <form @submit.prevent="handleSubmit" class="flex items-center gap-2 sm:gap-3">
+        <ModelPickerChip
+          v-if="!isStreaming"
+          :current-model="currentModel"
+          :model-options="modelOptions"
+          :active-config-id="activeConfigId"
+          :active-config-name="activeConfigName"
+          @select="$emit('selectModel', $event)"
+          @manage="$emit('manageModel')"
         />
+        <div class="flex-1 min-w-0">
+          <input
+            v-model="inputText"
+            type="text"
+            autocomplete="off"
+            enterkeyhint="send"
+            :aria-label="t('chat.inputPlaceholder')"
+            class="w-full min-w-0 text-base px-3 py-2 sm:px-5 sm:py-3 rounded-2xl border-2 chat-input-field shadow-lg transition-all duration-200"
+            :class="{ 'has-text': inputText }"
+            :disabled="isStreaming"
+            :style="{ visibility: isStreaming ? 'hidden' : 'visible' }"
+            @focus="$emit('focus')"
+          />
+        </div>
         <button
           v-if="isStreaming"
           type="button"
           @click="$emit('stop')"
+          :aria-label="t('chat.stop')"
           class="chat-btn chat-btn-stop rounded-2xl flex-shrink-0 font-semibold transition-all duration-200 transform hover:-translate-y-0.5 flex items-center justify-center btn-fixed"
         >
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -42,7 +55,16 @@
           </button>
 
           <button
+            v-if="!inputText.trim()"
+            type="button"
+            class="chat-btn rounded-2xl flex-shrink-0 font-semibold text-sm px-2 h-11 sm:h-[52px] min-w-11"
+            :disabled="isGeneratingSuggestions"
+            @click="handleContinue"
+          >{{ t('chat.continue') }}</button>
+          <button
+            v-else
             type="submit"
+            :aria-label="t('chat.sendMessage')"
             class="chat-btn rounded-2xl flex-shrink-0 font-semibold transition-all duration-200 transform hover:-translate-y-0.5 disabled:opacity-50 flex items-center justify-center btn-fixed"
             :disabled="!inputText.trim() || isGeneratingSuggestions"
           >
@@ -57,8 +79,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { ref, computed } from 'vue'
 import { useI18n } from '@/composables/useI18n'
+import ModelPickerChip, { type ModelPickerOption } from './ModelPickerChip.vue'
 
 const props = defineProps<{
   isStreaming: boolean
@@ -66,11 +89,14 @@ const props = defineProps<{
   suggestions: string[]
   isGeneratingSuggestions: boolean
   autoFetchSuggestions: boolean
-  sidebarOpen?: boolean
-  totalMessagesCount?: number
+  currentModel?: string
+  modelOptions?: ModelPickerOption[]
+  activeConfigId?: string
+  activeConfigName?: string
 }>()
 
 const emit = defineEmits<{
+  (e: 'focus'): void
   (e: 'submit', text: string, clearInput: () => void): void
   (e: 'stop'): void
   (e: 'fetchSuggestions'): void
@@ -78,62 +104,20 @@ const emit = defineEmits<{
   (e: 'toggleSuggestions'): void
   (e: 'refreshSuggestions'): void
   (e: 'sendSuggestion', suggestion: string): void
+  (e: 'selectModel', option: ModelPickerOption): void
+  (e: 'manageModel'): void
 }>()
 
 const inputText = ref('')
-const inputRef = ref<HTMLInputElement | null>(null)
-const isInputFocused = ref(false)
-const windowWidth = ref(window.innerWidth)
 const { t } = useI18n()
 
-function updateWindowWidth() {
-  windowWidth.value = window.innerWidth
-}
-
-onMounted(() => {
-  window.addEventListener('resize', updateWindowWidth)
-})
-
-onUnmounted(() => {
-  window.removeEventListener('resize', updateWindowWidth)
-})
-
-// Calculate dynamic padding style
-const inputAreaStyle = computed(() => {
-  let basePadding = 'calc(env(safe-area-inset-bottom, 0px) + 0.5rem)'
-  if (isInputFocused.value) {
-    // For Android, add extra padding when focused
-    basePadding = 'calc(env(safe-area-inset-bottom, 0px) + 0.5rem + 8px)'
-  }
-  
-  const isPC = windowWidth.value >= 1024
-  const sidebarWidth = 320
-  
-  const style: Record<string, string> = {
-    paddingBottom: basePadding
-  }
-  
-  if (isPC && props.sidebarOpen) {
-    style.paddingRight = `${sidebarWidth}px`
-  }
-  
-  return style
-})
-
-function handleFocus() {
-  isInputFocused.value = true
-  // Ensure the input stays in viewport
-  setTimeout(() => {
-    inputRef.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  }, 100)
-}
-
-function handleBlur() {
-  isInputFocused.value = false
+function handleContinue() {
+  if (inputText.value.trim() || props.isStreaming || props.isGeneratingSuggestions) return
+  emit('submit', t('chat.continue'), () => { inputText.value = '' })
 }
 
 function handleSubmit() {
-  if (!inputText.value.trim()) return
+  if (!inputText.value.trim() || props.isStreaming || props.isGeneratingSuggestions) return
   emit('submit', inputText.value, () => {
     inputText.value = ''
   })
@@ -146,11 +130,6 @@ function handleSuggestionButtonClick() {
     emit('toggleSuggestions')
   }
 }
-
-const placeholderText = computed(() => {
-  const count = props.totalMessagesCount || 0
-  return `${t('chat.inputPlaceholder')} (${count})`
-})
 
 const getSuggestionButtonTitle = computed(() => {
   if (props.isGeneratingSuggestions) {
@@ -165,7 +144,7 @@ const getSuggestionButtonTitle = computed(() => {
 
 <style scoped>
 .chat-input-area {
-  transition: padding-right 300ms ease-in-out;
+  padding-bottom: calc(var(--safe-area-inset-bottom) + 0.5rem);
 }
 
 .btn-fixed {

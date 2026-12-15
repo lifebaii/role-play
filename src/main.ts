@@ -11,56 +11,30 @@ import { i18n } from './locales'
 installBackendRequestGuard()
 
 function setViewportHeight() {
-  const vh = window.innerHeight * 0.01
-  document.documentElement.style.setProperty('--vh', `${vh}px`)
-  document.documentElement.style.setProperty('--app-height', `${window.innerHeight}px`)
+  // 键盘弹出时，浏览器可能只平移或缩小可视视口，布局视口不变。
+  const viewport = window.visualViewport
+  const height = viewport?.height ?? window.innerHeight
+  const style = document.documentElement.style
+  style.setProperty('--vh', `${height * 0.01}px`)
+  style.setProperty('--app-height', `${height}px`)
+  style.setProperty('--viewport-top', `${viewport?.offsetTop ?? 0}px`)
 }
 
 setViewportHeight()
-window.addEventListener('resize', () => {
-  // Always update viewport height on resize, even for input/textarea
-  setViewportHeight()
-})
+window.addEventListener('resize', setViewportHeight)
+window.visualViewport?.addEventListener('resize', setViewportHeight)
+window.visualViewport?.addEventListener('scroll', setViewportHeight)
 
-if (window.visualViewport) {
-  window.visualViewport.addEventListener('resize', () => {
-    const vh = window.visualViewport!.height * 0.01
-    document.documentElement.style.setProperty('--vh', `${vh}px`)
-    document.documentElement.style.setProperty('--app-height', `${window.visualViewport!.height}px`)
-    // Ensure input field stays visible when keyboard is open
-    if (document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA')) {
-      setTimeout(() => {
-        document.activeElement!.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      }, 100)
-    }
-  })
-  window.visualViewport.addEventListener('scroll', setViewportHeight)
-}
-
-// Additional fix for Android devices: handle focus events
+// 其他表单仍可滚动到焦点；聊天输入栏直接跟随可视视口。
 document.addEventListener('focusin', (e) => {
   const target = e.target as HTMLElement
-  if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') {
-    // Update viewport height when input is focused
+  if (target.matches('input:not(.chat-input-field), textarea')) {
     setTimeout(() => {
-      if (window.visualViewport) {
-        const vh = window.visualViewport.height * 0.01
-        document.documentElement.style.setProperty('--vh', `${vh}px`)
-        document.documentElement.style.setProperty('--app-height', `${window.visualViewport.height}px`)
-      } else {
-        setViewportHeight()
+      if (document.activeElement === target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
       }
-      // Scroll the input into view
-      target.scrollIntoView({ behavior: 'smooth', block: 'center' })
     }, 300)
   }
-})
-
-document.addEventListener('focusout', () => {
-  // Reset viewport height when input loses focus
-  setTimeout(() => {
-    setViewportHeight()
-  }, 200)
 })
 
 let touchStartY = 0

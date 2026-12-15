@@ -78,24 +78,12 @@ body {
 
 .chat-container {
   position: fixed;
-  top: 0;
+  top: var(--viewport-top, 0px);
   left: 0;
   right: 0;
-  bottom: 0;
-  height: 100%;
-  height: 100dvh;
   height: var(--app-height, 100vh);
-  height: calc(var(--vh, 1vh) * 100);
   width: 100%;
   overflow: hidden;
-}
-
-@supports (-webkit-touch-callout: none) {
-  .chat-container {
-    height: 100vh;
-    height: -webkit-fill-available;
-    min-height: -webkit-fill-available;
-  }
 }
 
 .dark body {
@@ -323,16 +311,6 @@ body {
   border-color: transparent;
 }
 
-.chat-input-area {
-  position: fixed !important;
-  transform-origin: bottom;
-}
-
-/* Improve compatibility with Android keyboards */
-@supports (-webkit-touch-callout: none) {
-  /* iOS specific styles already handled */
-}
-
 /* Android-specific adjustments */
 html, body {
   touch-action: manipulation;
@@ -348,17 +326,13 @@ html, body {
   transition: border-color 0.2s ease;
 }
 
-.chat-input-field:not(:placeholder-shown):not(:focus) {
+.chat-input-field.has-text:not(:focus) {
   border-color: var(--theme-primary);
 }
 
 .chat-input-field:focus {
   border-color: var(--theme-secondary);
   outline: none;
-}
-
-.chat-input-field::placeholder {
-  color: color-mix(in srgb, var(--theme-text-secondary) 60%, transparent);
 }
 
 .bubble-assistant {
@@ -397,6 +371,10 @@ html, body {
 }
 
 .menu-dropdown {
+  top: calc(4rem + var(--safe-area-inset-top));
+  max-height: calc(var(--app-height) - 4.5rem - var(--safe-area-inset-top) - var(--safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--theme-menu-bg);
   backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
