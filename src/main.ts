@@ -14,6 +14,31 @@ const keyboard = (navigator as Navigator & {
   virtualKeyboard?: EventTarget & { boundingRect: DOMRectReadOnly }
 }).virtualKeyboard
 
+// 部分安卓桌面快捷方式覆盖式显示输入法，但不报告任何视口变化。
+let chatFocusHeight = 0
+let fallbackTimer: number | undefined
+function clearChatKeyboardFallback() {
+  window.clearTimeout(fallbackTimer)
+  chatFocusHeight = 0
+  document.documentElement.style.removeProperty('--chat-height-limit')
+}
+
+function checkChatKeyboard(input: HTMLElement) {
+  if (!/Android|MiuiBrowser/i.test(navigator.userAgent)) return
+  clearChatKeyboardFallback()
+  const chat = input.closest<HTMLElement>('.chat-container')
+  if (!chat) return
+  chatFocusHeight = chat.clientHeight
+  fallbackTimer = window.setTimeout(() => {
+    if (document.activeElement !== input || !chatFocusHeight) return
+    setViewportHeight()
+    if (!chatFocusHeight) return
+    // 只限制聊天区域，不改系统测量值；一旦拿到真实高度立即撤销。
+    const reserve = Math.min(chatFocusHeight * 0.48, 420)
+    document.documentElement.style.setProperty('--chat-height-limit', `${Math.max(160, chatFocusHeight - reserve)}px`)
+  }, 450)
+}
+
 function setViewportHeight() {
   // 独立窗口有时只更新布局视口；键盘覆盖页面时则单独上报遮挡区域。
   const viewport = window.visualViewport
@@ -24,6 +49,9 @@ function setViewportHeight() {
     : layoutHeight
   const height = Math.min(viewport?.height || bottom, bottom)
   if (height <= 0) return
+  if (chatFocusHeight && (height < chatFocusHeight - 80 || bounds?.height)) {
+    clearChatKeyboardFallback()
+  }
   // 系统已缩小窗口时，不再叠加键盘动画期间遗留的偏移。
   const top = Math.max(0, Math.min(viewport?.offsetTop ?? 0, bottom - height))
   const style = document.documentElement.style
@@ -47,14 +75,32 @@ function syncAfterKeyboardTransition() {
 }
 window.addEventListener('pageshow', syncAfterKeyboardTransition)
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) syncAfterKeyboardTransition()
+  if (document.hidden) clearChatKeyboardFallback()
+  else syncAfterKeyboardTransition()
+})
+// 安卓返回键可能只收起键盘而保留焦点。点消息区可退出避让，再点输入框可重新触发。
+document.addEventListener('click', event => {
+  const input = document.activeElement
+  if (!(input instanceof HTMLInputElement) || !input.matches('.chat-input-area input')) return
+  if (chatFocusHeight && event.target instanceof Element && event.target.closest('[data-scrollable]')) {
+    input.blur()
+  }
 })
 document.addEventListener('focusout', syncAfterKeyboardTransition)
+document.addEventListener('focusout', e => {
+  if (!(e.target instanceof Element) || !e.target.matches('.chat-input-area input')) return
+  // 等待按钮的 click 完成，避免失焦时发送按钮先移出触点。
+  window.clearTimeout(fallbackTimer)
+  fallbackTimer = window.setTimeout(clearChatKeyboardFallback, 160)
+})
+window.addEventListener('pagehide', clearChatKeyboardFallback)
+window.addEventListener('orientationchange', clearChatKeyboardFallback)
 
 // 其他表单仍可滚动到焦点；聊天输入栏直接跟随可视视口。
 document.addEventListener('focusin', (e) => {
   syncAfterKeyboardTransition()
   const target = e.target as HTMLElement
+  if (target.matches('.chat-input-area input')) checkChatKeyboard(target)
   if (target.matches('input:not(.chat-input-field), textarea')) {
     setTimeout(() => {
       if (document.activeElement === target) {

@@ -82,6 +82,7 @@ body {
   left: 0;
   right: 0;
   height: var(--app-height, 100vh);
+  max-height: var(--chat-height-limit, none);
   width: 100%;
   overflow: hidden;
 }
