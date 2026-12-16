@@ -530,7 +530,7 @@
           </div>
           
           <a
-            href="https://github.com/smanx/role-play"
+            href="https://github.com/lifebaii/role-play"
             target="_blank"
             rel="noopener noreferrer"
             class="flex items-center justify-center gap-2 w-full py-2 sm:py-3 rounded-2xl font-semibold transition-all duration-200 bg-[var(--theme-card-hover)] text-theme-text-primary hover:bg-[var(--theme-primary)]/10 mb-2 sm:mb-3 text-sm sm:text-base"
@@ -930,10 +930,15 @@ async function handleSaveCharacter(data: any) {
   }
 }
 
-async function onImportCharacter(event: Event) {
+async function onImportCharacter(files: File[], onSuccess?: () => void) {
   try {
-    const result = await handleImportUserCharacter(event)
+    const result = await handleImportUserCharacter(files)
     if (result) {
+      if (!result.successCount) {
+        showToast(`${t('chat.importCharactersFailed')}：请选择有效的 JSON 或 PNG 角色卡`, 'error')
+        return
+      }
+      onSuccess?.()
       let message = t('chat.importCharactersSuccess', { successCount: result.successCount })
       if (result.failCount > 0) {
         message += t('chat.importCharactersPartialFail', { failCount: result.failCount })
@@ -1622,13 +1627,8 @@ async function sendSuggestion(suggestion: string) {
     return
   }
   
-  const success = await chatStore.sendMessage(suggestion)
+  await chatStore.sendMessage(suggestion)
   chatStore.showSuggestions = false
-  if (success) {
-    nextTick(() => {
-      // chatMessagesRef.value?.scrollToBottom(1000)
-    })
-  }
 }
 
 async function handleSubmit(text: string, clearInput: () => void) {
@@ -1641,13 +1641,7 @@ async function handleSubmit(text: string, clearInput: () => void) {
   }
   
   const success = await chatStore.sendMessage(text)
-  if (success) {
-    clearInput()
-    // 发送消息后立即滚动到底部
-    nextTick(() => {
-      chatMessagesRef.value?.scrollToBottom(300)
-    })
-  }
+  if (success) clearInput()
 }
 
 async function saveUserName() {

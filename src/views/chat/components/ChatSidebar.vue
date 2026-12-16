@@ -6,18 +6,21 @@
   >
     <div class="border-b border-theme-border bg-gradient-to-r from-[var(--theme-gradient-start)]/10 to-[var(--theme-gradient-end)]/10 flex-shrink-0" style="padding-top: var(--safe-area-inset-top);">
       <div class="px-2 sm:px-4 h-14 flex items-center justify-between">
-        <h1 @click="$emit('openAbout')" class="text-lg sm:text-xl font-bold gradient-text cursor-pointer hover:opacity-80 transition-opacity">ROLE PLAY</h1>
+        <button type="button" aria-label="关于" class="p-2 rounded-xl text-theme-text-secondary" @click="$emit('openAbout')">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+            <circle cx="12" cy="12" r="9"/><path stroke-linecap="round" d="M12 11v5m0-9v.2"/>
+          </svg>
+        </button>
         <div class="flex items-center gap-1 sm:gap-2">
           <LanguageSelector />
-          <button @click="handleToggleColorMode" class="p-1.5 sm:p-2 rounded-xl hover:bg-[var(--theme-primary)]/10 transition-all text-theme-text-accent" :title="colorModeTitle">
-            <svg v-if="currentColorMode === 'light'" class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <button type="button" @click="handleToggleColorMode" class="p-2 rounded-xl hover:bg-[var(--theme-primary)]/10 transition-all text-theme-text-accent">
+            <span class="sr-only dark:hidden">{{ t('sidebar.colorMode.dark') }}</span>
+            <span class="sr-only hidden dark:block">{{ t('sidebar.colorMode.light') }}</span>
+            <svg class="hidden dark:block w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/>
             </svg>
-            <svg v-else-if="currentColorMode === 'dark'" class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg class="dark:hidden w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/>
-            </svg>
-            <svg v-else class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
             </svg>
           </button>
           <button @click="$emit('update:modelValue', false)" class="hidden lg:flex p-1.5 sm:p-2 text-theme-text-secondary hover:bg-[var(--theme-primary)]/10 rounded-full transition-all" :title="t('sidebar.collapse')">
@@ -53,8 +56,8 @@
             </div>
           </div>
           <div class="flex items-center gap-1">
-            <label class="text-xs font-medium text-theme-text-accent hover:text-[var(--theme-primary-dark)] flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-[var(--theme-primary)]/10 transition-all cursor-pointer">
-              <input type="file" accept=".json,.png" multiple class="hidden" @change="handleImportUserCharacter" />
+            <label class="relative min-h-11 text-xs font-medium text-theme-text-accent hover:text-[var(--theme-primary-dark)] flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-[var(--theme-primary)]/10 transition-all cursor-pointer">
+              <input type="file" multiple :aria-label="t('sidebar.import')" class="absolute inset-0 z-10 w-full h-full opacity-0 cursor-pointer" @click="showPasteOption = true" @change="handleImportUserCharacter" />
               <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
               </svg>
@@ -82,6 +85,14 @@
           </div>
         </div>
         
+        <div v-if="showPasteOption" class="mb-2 px-2 text-xs text-theme-text-secondary">
+          <button type="button" class="py-2 text-theme-text-accent" @click="pasteOpen = !pasteOpen">无法选文件？粘贴 JSON 角色卡</button>
+          <button type="button" class="float-right p-2" @click="closePaste">关闭</button>
+          <template v-if="pasteOpen">
+            <textarea v-model="cardText" aria-label="角色卡 JSON" placeholder="粘贴角色卡 JSON" rows="4" class="w-full p-2 rounded-xl chat-input-field text-base"></textarea>
+            <button type="button" class="w-full p-3 text-theme-text-accent" :disabled="!cardText.trim()" @click="importPastedCard">确认导入</button>
+          </template>
+        </div>
         <draggable
           v-if="friendCharacters.length > 0"
           v-model="localFriendCharacters"
@@ -219,9 +230,6 @@
       <span v-else-if="offlineState === 'applying'">正在切换版本…</span>
       <span v-else-if="offlineState === 'unsupported'">当前环境不支持离线缓存</span>
       <span v-else>正在准备离线聊天页面…</span>
-      <button v-if="keyboardReport" type="button" class="block w-full py-2 text-theme-text-accent" @click="showKeyboardReport">
-        键盘检测结果
-      </button>
     </div>
     
     <div v-if="userStore.user" class="p-3 bg-gradient-to-r from-[var(--theme-gradient-start)]/10 to-[var(--theme-gradient-end)]/10 flex-shrink-0" style="padding-bottom: calc(var(--safe-area-inset-bottom, 0px) + 0.75rem);">
@@ -315,14 +323,13 @@ import { useRouter } from 'vue-router'
 import { useChatStore } from '@/stores/chat'
 import { useUserStore } from '@/stores/user'
 import { offlineState, prepareOffline, checking, checkResult } from '@/offline'
-import { keyboardReport } from '@/chatKeyboard'
 import type { Character } from '@/types'
 import { getAvatarUrl, preloadAvatars, getCharacterDisplayName, getCharacterDisplayDescription, useAvatar } from '@/composables/useAvatar'
 import { clearCharacterAvatarCache, getFriendAvatar, getFriendMetaList, reorderLocalFriendsByIds } from '@/utils/localFriendStorage'
 import { eventBus } from '@/utils/eventBus'
 import { config } from '@/utils/config'
 import AvatarImage from '@/components/AvatarImage.vue'
-import { toggleColorMode, getColorMode, type ColorMode } from '@/utils/theme'
+import { isDarkMode, setColorMode } from '@/utils/theme'
 import { useDialog } from '@/composables/useDialog'
 import { useI18n } from '@/composables/useI18n'
 import draggable from 'vuedraggable'
@@ -348,7 +355,7 @@ const emit = defineEmits<{
   (e: 'openUserDataSettings'): void
   (e: 'editCharacter', character: Character): void
   (e: 'selectCharacter', character: any): void
-  (e: 'importCharacter', event: Event): void
+  (e: 'importCharacter', files: File[], onSuccess?: () => void): void
   (e: 'openAbout'): void
   (e: 'friendCharactersUpdated', characters: any[]): void
   (e: 'newChatSession'): void
@@ -361,7 +368,6 @@ const userStore = useUserStore()
 const avatarMap = ref(new Map<string, string>())
 const showAuthEntry = config.showAuthEntry
 const backendEnabled = config.backendEnabled
-const currentColorMode = ref<ColorMode>(getColorMode())
 const localFriendCharacters = ref<any[]>([])
 
 const sidebarSessions = computed(() =>
@@ -376,16 +382,8 @@ function handleSwitchSession(sessionId: string) {
   }
 }
 
-const colorModeTitle = computed(() => {
-  switch (currentColorMode.value) {
-    case 'light': return t('sidebar.colorMode.light')
-    case 'dark': return t('sidebar.colorMode.dark')
-    default: return t('sidebar.colorMode.system')
-  }
-})
-
 function handleToggleColorMode() {
-  currentColorMode.value = toggleColorMode()
+  setColorMode(isDarkMode() ? 'light' : 'dark')
 }
 
 async function loadAvatarForCharacter(character: any) {
@@ -491,17 +489,33 @@ function retryDefaults() {
   if (userStore.defaultsFailed) void userStore.loadDefaults()
 }
 
-function showKeyboardReport() {
-  window.alert(keyboardReport.value)
-}
-
 onUnmounted(() => {
   eventBus.off('user-logout', handleUserLogout)
   window.removeEventListener('online', retryDefaults)
 })
 
+const showPasteOption = ref(false)
+const pasteOpen = ref(false)
+const cardText = ref('')
+
+function closePaste() {
+  showPasteOption.value = false
+  pasteOpen.value = false
+  cardText.value = ''
+}
+
+function importPastedCard() {
+  emit('importCharacter', [new File([cardText.value.trim()], 'character.json', { type: 'application/json' })], closePaste)
+}
+
 function handleImportUserCharacter(event: Event) {
-  emit('importCharacter', event)
+  const input = event.target as HTMLInputElement
+  const files = Array.from(input.files || [])
+  input.value = ''
+  if (files.length) {
+    showPasteOption.value = false
+    emit('importCharacter', files)
+  }
 }
 </script>
 

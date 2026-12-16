@@ -1174,12 +1174,14 @@ export async function importFriendFromFile(file: File): Promise<LocalFriend> {
 
 export async function importRawFile(file: File): Promise<{ id: string; fileType: 'json' | 'image' }> {
   const newId = generateUUID()
-  
-  await debugPrintFile(file, '导入原始文件')
-  
-  await characterSet(newId, file)
-
-  const isImage = file.type.startsWith('image/') || file.name.toLowerCase().endsWith('.png')
+  // 安卓文件管理器可能返回空 MIME 或 application/octet-stream，按内容识别。
+  const bytes = await file.arrayBuffer()
+  const header = new Uint8Array(bytes, 0, Math.min(8, bytes.byteLength))
+  const isImage = [137, 80, 78, 71, 13, 10, 26, 10].every((byte, i) => header[i] === byte)
+  const normalized = new File([bytes], file.name, { type: isImage ? 'image/png' : 'application/json' })
+  const parsed = await parseCharacterFile(newId, normalized)
+  if (!parsed?.data?.name?.trim()) throw new Error('请选择有效的 JSON 或 PNG 角色卡')
+  await characterSet(newId, normalized)
   const fileType = isImage ? 'image' : 'json'
 
   friendsCache = null

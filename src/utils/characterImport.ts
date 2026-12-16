@@ -183,7 +183,7 @@ export async function parseCharacterFromPng(file: File): Promise<{ data: any | n
   const buffer = await file.arrayBuffer()
   const chunks = await readPngChunks(buffer)
 
-  let rawDataStr = chunks['chara'] || chunks['character'] || ''
+  let rawDataStr = chunks['ccv3'] || chunks['chara'] || chunks['character'] || ''
 
   if (!rawDataStr) {
     for (const key of Object.keys(chunks)) {

@@ -8,7 +8,6 @@ import { migrateFromLocalStorage } from './utils/storageService'
 import { installBackendRequestGuard } from './utils/backendMode'
 import { i18n } from './locales'
 import { prepareOffline } from './offline'
-import { watchFallbackGeometry } from './chatKeyboard'
 
 installBackendRequestGuard()
 
@@ -61,11 +60,8 @@ function trackAppKeyboard(input: HTMLElement) {
 let chatFocusHeight = 0
 let chatFocusedAt = 0
 let fallbackTimer: number | undefined
-let stopFallbackGeometry: (() => void) | undefined
 function clearChatKeyboardFallback() {
   window.clearTimeout(fallbackTimer)
-  stopFallbackGeometry?.()
-  stopFallbackGeometry = undefined
   chatFocusHeight = 0
   document.documentElement.style.removeProperty('--chat-height-limit')
   delete document.documentElement.dataset.chatKeyboardFallback
@@ -86,9 +82,6 @@ function checkChatKeyboard(input: HTMLElement) {
   chatFocusHeight = chat.clientHeight
   chatFocusedAt = performance.now()
   trackAppKeyboard(input)
-  if (androidApp || /MiuiBrowser/i.test(navigator.userAgent)) {
-    stopFallbackGeometry = watchFallbackGeometry(dismissChatKeyboard)
-  }
   fallbackTimer = window.setTimeout(() => {
     if (document.activeElement !== input || !chatFocusHeight) return
     setViewportHeight()

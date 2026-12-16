@@ -8,7 +8,7 @@
       @click="$emit('click')"
     >
       <div class="h-0"></div>
-      <div class="max-w-4xl mx-auto">
+      <div ref="messageList" class="relative max-w-4xl mx-auto">
         <!-- 加载更多历史消息指示器 -->
         <div v-if="hasMoreMessages" class="flex justify-center py-3">
           <div v-if="isLoadingMore" class="flex items-center gap-2 text-theme-text-secondary text-sm">
@@ -23,6 +23,7 @@
       <ChatMessage
         v-for="(message, index) in messages"
         :key="message.id"
+        :data-message-id="message.id"
         v-memo="[message.content, message.id, editingIndex === index, index === messages.length - 1 && chatStore.isStreaming, chatStore.currentWaitTime]"
         :message="message"
         :index="index"
@@ -184,11 +185,37 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const messagesContainer = ref<HTMLElement | null>(null)
+const messageList = ref<HTMLElement | null>(null)
+const turnId = ref('')
 let viewportObserver: ResizeObserver | undefined
 let scrollTimeout: ReturnType<typeof setTimeout> | null = null
 let hideButtonsTimeout: ReturnType<typeof setTimeout> | null = null
 let isRestoringScroll = false
 const isButtonsVisible = ref(true)
+
+// 短回复也要有足够的滚动范围，让本轮消息从导航栏下方开始。
+// 回复增长时仅缩小留白，不移动用户正在阅读的位置。
+function layoutTurn(align = false) {
+  const container = messagesContainer.value
+  const list = messageList.value
+  if (!container || !list) return
+  if (!turnId.value) {
+    list.style.removeProperty('min-height')
+    return
+  }
+  const start = list.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(turnId.value)}"]`)
+  if (!start) return
+  // 百分比随键盘收起同步变大，避免浏览器先截断 scrollTop 再补留白。
+  const offset = start.offsetTop
+  list.style.minHeight = `calc(100% + ${offset}px - 1rem)`
+  if (align) container.scrollTop = offset
+}
+
+watch(turnId, id => layoutTurn(!!id), { flush: 'post' })
+
+watch(() => [chatStore.currentCharacter?.id, chatStore.currentSessionId], () => {
+  turnId.value = ''
+})
 
 // 滚动到顶部
 function scrollToTop() {
@@ -343,8 +370,16 @@ watch(() => chatStore.isLoading, (loading, prevLoading) => {
   }
 })
 
-// 监听消息变化，当有新消息时滚动到最底部
+// 发送时同时追加用户消息和空的回复；恢复历史、切换会话时不置顶。
 watch(() => props.messages.length, (newLen, oldLen) => {
+  const user = props.messages[newLen - 2]
+  const reply = props.messages[newLen - 1]
+  if (turnId.value && user?.id !== turnId.value) turnId.value = ''
+  if (!chatStore.isLoading && !props.isLoadingMore && newLen === oldLen + 2 &&
+      user?.role === 'user' && reply?.role === 'assistant' && !reply.content) {
+    turnId.value = user.id
+    return
+  }
   if (newLen > oldLen) {
     // 正在恢复滚动位置时不自动滚底（避免与 restoreScrollPosition 竞争）
     if (isRestoringScroll) return
@@ -356,7 +391,7 @@ watch(() => props.messages.length, (newLen, oldLen) => {
     if (messagesContainer.value) {
       const { scrollTop, scrollHeight, clientHeight } = messagesContainer.value
       if (scrollTop + clientHeight >= scrollHeight - 50) {
-        scrollToBottom(true) // 发送消息后延迟300ms滚动
+        scrollToBottom()
       }
     }
   }
@@ -364,6 +399,7 @@ watch(() => props.messages.length, (newLen, oldLen) => {
 
 // 监听 streamingContent 变化，流式输出时保持在底部
 watch(() => chatStore.streamingContent, () => {
+  if (turnId.value) return
   if (chatStore.isStreaming && messagesContainer.value) {
     const { scrollTop, scrollHeight, clientHeight } = messagesContainer.value
     // 如果已经接近底部，就自动滚动到底部
@@ -375,6 +411,7 @@ watch(() => chatStore.streamingContent, () => {
 
 // 监听 isStreaming 变化，流式输出结束时强制重绘确保内容完整显示
 watch(() => chatStore.isStreaming, (isStreaming, wasStreaming) => {
+  if (turnId.value) return
   if (!isStreaming && wasStreaming && messagesContainer.value) {
     requestAnimationFrame(() => {
       const container = messagesContainer.value
@@ -411,6 +448,10 @@ onMounted(() => {
       const { clientHeight, scrollHeight, scrollTop } = container
       const oldHeight = previousHeight
       previousHeight = clientHeight
+      if (turnId.value) {
+        layoutTurn()
+        return
+      }
       // 用缩小前的高度判断是否贴底。视口扩大时浏览器会自动限制 scrollTop。
       if (!clientHeight || clientHeight >= oldHeight || props.isLoadingMore || chatStore.isLoading) return
       if (scrollHeight - scrollTop - oldHeight <= 20) {
@@ -418,6 +459,7 @@ onMounted(() => {
       }
     })
     viewportObserver.observe(container)
+    if (messageList.value) viewportObserver.observe(messageList.value)
   }
   // 如果角色已加载且不在加载中，立即恢复滚动位置
   // （正常流程由 isLoading watcher 处理，此处处理组件重建等边界情况）

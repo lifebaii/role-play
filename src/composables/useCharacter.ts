@@ -732,41 +732,29 @@ export function useCharacter() {
     likedCharacterIds.value = []
   }
   
-  async function handleImportUserCharacter(event: Event) {
-    const files = (event.target as HTMLInputElement).files
-    if (!files || files.length === 0) return
-
-    for (const file of Array.from(files)) {
-      await debugPrintFile(file, '用户导入角色')
-    }
-    
-    console.log(`[Import] Starting import, files count: ${files.length}`)
+  async function handleImportUserCharacter(files: File[]) {
+    if (!files.length || isImportingCharacter.value) return
     isImportingCharacter.value = true
 
     try {
-      let successCount = 0
-      let failCount = 0
-
-      for (const file of Array.from(files)) {
+      const importedIds = new Set<string>()
+      for (const file of files) {
         try {
-          await importRawFile(file)
-          successCount++
+          const { id } = await importRawFile(file)
+          importedIds.add(id)
         } catch (e) {
           console.error('[Import] Failed to import file:', e)
-          failCount++
         }
       }
 
-      await userStore.loadLocalFriends()
-
-      console.log(`[Import] Import completed, success: ${successCount}, failed: ${failCount}`)
-      return { successCount, failCount }
+      if (importedIds.size) await userStore.loadLocalFriends()
+      const successCount = userStore.friendCharacters.filter(c => importedIds.has(c.role_play?.id || c.id || '')).length
+      return { successCount, failCount: files.length - successCount }
     } catch (error: any) {
       console.error('[Import] Import failed:', error)
       throw new Error('导入失败: ' + error.message)
     } finally {
       isImportingCharacter.value = false
-      ;(event.target as HTMLInputElement).value = ''
     }
   }
   
