@@ -137,7 +137,7 @@
           </template>
         </draggable>
         
-        <div v-else class="px-2 mb-3">
+        <div v-else-if="!userStore.defaultsPending && !userStore.defaultsFailed" class="px-2 mb-3">
           <div class="text-center py-6 text-sm text-theme-text-secondary chat-card rounded-xl border border-dashed border-theme-border p-4">
             <svg class="w-8 h-8 mx-auto mb-2 text-theme-text-secondary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path>
@@ -145,6 +145,10 @@
             暂无角色，点击上方导入按钮添加
           </div>
         </div>
+        <p v-if="userStore.defaultsPending" class="p-3 text-xs text-theme-text-secondary" role="status">正在后台加载默认角色…</p>
+        <button v-else-if="userStore.defaultsFailed" type="button" class="w-full py-3 text-sm text-theme-text-accent" @click="userStore.loadDefaults()">
+          默认角色未下载完成，点击重试
+        </button>
 
         <!-- 当前角色下的多对话列表 -->
         <div v-if="chatStore.currentCharacter" class="mt-4 pt-3 border-t border-theme-border">
@@ -203,7 +207,19 @@
       </div>
     </div>
     
-    <div class="border-t border-theme-border flex-shrink-0"></div>
+    <div class="border-t border-theme-border flex-shrink-0 text-center px-2 py-1 text-xs text-theme-text-secondary" role="status">
+      <button v-if="offlineState === 'failed'" type="button" class="py-2 text-theme-text-accent" @click="prepareOffline(true)">离线缓存未完成，点击重试</button>
+      <template v-else-if="offlineState === 'ready'">
+        <span>聊天页可离线打开 · </span>
+        <button type="button" class="py-2 text-theme-text-accent" :disabled="checking" @click="prepareOffline(true)">
+          {{ checking ? '检查中…' : checkResult || '检查更新' }}
+        </button>
+      </template>
+      <button v-else-if="offlineState === 'update'" type="button" class="py-2 font-semibold text-theme-text-accent" @click="$emit('applyUpdate')">新版已就绪 · 立即更新</button>
+      <span v-else-if="offlineState === 'applying'">正在切换版本…</span>
+      <span v-else-if="offlineState === 'unsupported'">当前环境不支持离线缓存</span>
+      <span v-else>正在准备离线聊天页面…</span>
+    </div>
     
     <div v-if="userStore.user" class="p-3 bg-gradient-to-r from-[var(--theme-gradient-start)]/10 to-[var(--theme-gradient-end)]/10 flex-shrink-0" style="padding-bottom: calc(var(--safe-area-inset-bottom, 0px) + 0.75rem);">
       <div class="flex items-center gap-3">
@@ -295,6 +311,7 @@ import { watch, ref, onMounted, onUnmounted, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useChatStore } from '@/stores/chat'
 import { useUserStore } from '@/stores/user'
+import { offlineState, prepareOffline, checking, checkResult } from '@/offline'
 import type { Character } from '@/types'
 import { getAvatarUrl, preloadAvatars, getCharacterDisplayName, getCharacterDisplayDescription, useAvatar } from '@/composables/useAvatar'
 import { clearCharacterAvatarCache, getFriendAvatar, getFriendMetaList, reorderLocalFriendsByIds } from '@/utils/localFriendStorage'
@@ -319,6 +336,7 @@ const props = defineProps<{
 const router = useRouter()
 
 const emit = defineEmits<{
+  (e: 'applyUpdate'): void
   (e: 'update:modelValue', value: boolean): void
   (e: 'openCreateCharacter'): void
   (e: 'openFriendSelector'): void
@@ -462,10 +480,16 @@ function handleUserLogout() {
 
 onMounted(() => {
   eventBus.on('user-logout', handleUserLogout)
+  window.addEventListener('online', retryDefaults)
 })
+
+function retryDefaults() {
+  if (userStore.defaultsFailed) void userStore.loadDefaults()
+}
 
 onUnmounted(() => {
   eventBus.off('user-logout', handleUserLogout)
+  window.removeEventListener('online', retryDefaults)
 })
 
 function handleImportUserCharacter(event: Event) {

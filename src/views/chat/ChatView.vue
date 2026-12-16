@@ -18,6 +18,7 @@
 
     <ChatSidebar
       v-model="sidebarOpen"
+      @apply-update="requestUpdate"
       :friend-characters="friendCharacters"
       :avatar-update-trigger="avatarUpdateTrigger"
       @open-create-character="openCreateCharacterModal"
@@ -35,6 +36,12 @@
     />
 
     <div class="flex-1 flex flex-col min-w-0 relative overflow-hidden" style="height: 100%">
+      <div v-if="offlineState === 'update' && !sidebarOpen && !showMenuDropdown && !updateDismissed"
+        class="absolute z-30 self-center chat-card rounded-full flex items-center text-sm shadow-md"
+        style="top: calc(4rem + env(safe-area-inset-top, 0px))">
+        <button class="pl-4 pr-2 py-3 text-theme-text-accent" @click="requestUpdate">新版已就绪 · 立即更新</button>
+        <button class="pl-2 pr-4 py-3 text-theme-text-secondary" @click="updateDismissed = true">稍后</button>
+      </div>
       <div v-if="restoringChat || chatStore.isLoading" class="absolute inset-0 z-50 flex items-center justify-center bg-black/20 backdrop-blur-sm">
         <div class="flex flex-col items-center gap-3 bg-[var(--theme-card-bg)] p-8 rounded-2xl shadow-xl border border-theme-border">
           <div class="w-12 h-12 border-4 border-[var(--theme-primary)] border-t-transparent rounded-full animate-spin shadow-lg shadow-[var(--theme-primary)]/30"></div>
@@ -663,6 +670,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useChatStore } from '@/stores/chat'
+import { applyUpdate, offlineState } from '@/offline'
 import { useUserStore } from '@/stores/user'
 import { useUserDataStore } from '@/stores/userData'
 import { loadTheme } from '@/utils/theme'
@@ -693,7 +701,7 @@ import { useCharacter } from '@/composables/useCharacter'
 import { useCustomModel } from '@/composables/useCustomModel'
 import { useDialog } from '@/composables/useDialog'
 import { useI18n } from '@/composables/useI18n'
-import { getFriendAvatar, clearCharacterAvatarCache } from '@/utils/localFriendStorage'
+import { getLocalFriend, getFriendAvatar, clearCharacterAvatarCache } from '@/utils/localFriendStorage'
 import {
   getBackgroundUrl,
   loadSettings as loadBackgroundSettings,
@@ -803,6 +811,16 @@ watch(sidebarOpen, open => {
   if (open && !isPc()) showMenuDropdown.value = false
 })
 const restoringChat = ref(!chatStore.currentCharacter)
+const updateDismissed = ref(false)
+function requestUpdate() {
+  if (chatStore.isStreaming || chatStore.backgroundStreams.size || chatStore.isGeneratingSuggestions ||
+      editingIndex.value >= 0 || document.querySelector<HTMLInputElement>('.chat-input-area input')?.value) {
+    updateDismissed.value = true
+    window.alert('还有未发送的内容、编辑或生成任务。请先处理，再从角色列表底部更新。')
+    return
+  }
+  applyUpdate()
+}
 const showUserNameDialog = ref(false)
 const editingUserName = ref('')
 const showRemoveFriendConfirm = ref(false)
@@ -1817,10 +1835,16 @@ onMounted(async () => {
   }
 
   try {
-    await Promise.all([userStore.waitForInitialFriends(), loadCustomModelsFromStorage(), userDataStore.load()])
+    // 先按 ID 读取上次角色，不等待整个角色库解析或默认角色下载。
+    const id = chatStore.lastCharacterId
+    const [saved] = await Promise.all([
+      id && !chatStore.currentCharacter ? getLocalFriend(id).catch(() => null) : null,
+      loadCustomModelsFromStorage(),
+      userDataStore.load(),
+    ])
+    if (id && !saved && !chatStore.currentCharacter) await userStore.waitForInitialFriends()
     if (!chatStore.currentCharacter && !chatStore.isLoading) {
-      const id = chatStore.lastCharacterId
-      const lastChar = id && friendCharacters.value.find(c => c.role_play?.id === id || c.id === id)
+      const lastChar = saved || (id && friendCharacters.value.find(c => c.role_play?.id === id || c.id === id))
       if (lastChar) {
         await chatStore.selectCharacter(lastChar)
       } else {
@@ -1834,6 +1858,7 @@ onMounted(async () => {
   } finally {
     restoringChat.value = false
   }
+  void userStore.loadDefaults()
   loadBackground()
   loadCurrentCharacterAvatar()
 })

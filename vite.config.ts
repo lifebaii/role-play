@@ -2,6 +2,23 @@ import { defineConfig, Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { VitePWA } from 'vite-plugin-pwa'
 import { resolve } from 'path'
+import sharp from 'sharp'
+import { bundledCharacters } from './src/bundledCharacters'
+
+// 只生成内置角色的手机版，不扫描或打包用户自行放入的角色卡。
+function mobileAvatars(): Plugin {
+  return {
+    name: 'mobile-avatars',
+    apply: 'build',
+    async generateBundle() {
+      for (const { id, image } of bundledCharacters) {
+        const source = await sharp(resolve(__dirname, 'public', image))
+          .resize({ width: 480, withoutEnlargement: true }).webp({ quality: 78 }).toBuffer()
+        this.emitFile({ type: 'asset', fileName: `avatars/${id}.webp`, source })
+      }
+    }
+  }
+}
 
 const removeManifestPlugin = (): Plugin => ({
   name: 'remove-manifest',
@@ -31,9 +48,11 @@ export default defineConfig(({ command, mode }) => {
     },
     plugins: [
       vue(),
+      mobileAvatars(),
       ...(isDev ? [removeManifestPlugin()] : []),
       ...(!isDev ? [VitePWA({
-        registerType: 'autoUpdate',
+        // 由应用统一注册。新版安装完成后等旧窗口关闭再接管，避免打断聊天。
+        injectRegister: false,
         includeAssets: ['favicon.png'],
         manifest: {
           name: 'Role-Play',
@@ -65,35 +84,23 @@ export default defineConfig(({ command, mode }) => {
           ]
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,webp,svg,woff2}'],
-          navigateFallbackDenylist: [/^\/api\/.*/],
+          inlineWorkboxRuntime: true,
+          clientsClaim: true,
+          skipWaiting: false,
+          globPatterns: [
+            'index.html', 'favicon.png', 'default-avatar.svg', 'pwa-*.png', 'jquery.min.js',
+            'assets/{index,ChatView,ChatSessionModal,CustomModelConfigModal,AvatarImage*,messageRenderer,vuedraggable.umd}-*.{js,css}'
+          ],
+          navigateFallbackAllowlist: [/^\/role-play\/(?:index\.html)?(?:\?.*)?$/],
           runtimeCaching: [
             {
-              urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
+              // 仅缓存本站构建的带哈希静态模块，不接管模型、登录和同步请求。
+              urlPattern: ({ url, sameOrigin }) => sameOrigin && /^\/role-play\/assets\/[\w.-]+-[\w-]+\.(js|css)$/.test(url.pathname),
               handler: 'CacheFirst',
               options: {
-                cacheName: 'google-fonts-cache',
-                expiration: {
-                  maxEntries: 10,
-                  maxAgeSeconds: 60 * 60 * 24 * 365
-                },
-                cacheableResponse: {
-                  statuses: [0, 200]
-                }
-              }
-            },
-            {
-              urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'gstatic-fonts-cache',
-                expiration: {
-                  maxEntries: 10,
-                  maxAgeSeconds: 60 * 60 * 24 * 365
-                },
-                cacheableResponse: {
-                  statuses: [0, 200]
-                }
+                cacheName: 'role-play-lazy-assets',
+                expiration: { maxEntries: 64, maxAgeSeconds: 60 * 60 * 24 * 30 },
+                cacheableResponse: { statuses: [200] }
               }
             }
           ]

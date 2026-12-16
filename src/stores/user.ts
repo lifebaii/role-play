@@ -65,11 +65,6 @@ export const useUserStore = defineStore('user', () => {
   initEventListeners();
 
   const loadLocalFriends = async () => {
-    try {
-      await initializeDefaultCharacters();
-    } catch (error) {
-      console.error('[UserStore] Failed to initialize default characters:', error);
-    }
     clearFriendsCache();
     const localFriends = await getLocalFriends();
     const sortedFriends = sortFriendsByMeta(localFriends);
@@ -80,6 +75,28 @@ export const useUserStore = defineStore('user', () => {
   const initialFriends = typeof localStorage !== 'undefined'
     ? loadLocalFriends().catch(error => console.error('Failed to load local friends:', error))
     : Promise.resolve();
+
+  const defaultsPending = ref(false);
+  const defaultsFailed = ref(false);
+  async function loadDefaults() {
+    if (defaultsPending.value) return;
+    defaultsPending.value = true;
+    defaultsFailed.value = false;
+    try {
+      await initialFriends;
+      await initializeDefaultCharacters(friend => {
+        const id = friend.role_play?.id || friend.id;
+        if (!friendCharacters.value.some(item => (item.role_play?.id || item.id) === id)) {
+          friendCharacters.value = sortFriendsByMeta([friend, ...friendCharacters.value]);
+        }
+      });
+    } catch (error) {
+      defaultsFailed.value = true;
+      console.warn('默认角色未完全下载，可继续使用本地角色', error);
+    } finally {
+      defaultsPending.value = false;
+    }
+  }
 
   const isLoggedIn = () => {
     return config.backendEnabled && !!token.value && !!user.value;
@@ -376,6 +393,9 @@ export const useUserStore = defineStore('user', () => {
     updateUserName,
     loadFriends,
     waitForInitialFriends: () => initialFriends,
+    defaultsPending,
+    defaultsFailed,
+    loadDefaults,
     loadLocalFriends
   };
 });

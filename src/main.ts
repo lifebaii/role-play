@@ -7,6 +7,7 @@ import { loadTheme } from './utils/theme'
 import { migrateFromLocalStorage } from './utils/storageService'
 import { installBackendRequestGuard } from './utils/backendMode'
 import { i18n } from './locales'
+import { prepareOffline } from './offline'
 
 installBackendRequestGuard()
 
@@ -204,11 +205,7 @@ function removeLoading() {
 
 removeLoading()
 
-const isDev = import.meta.env.DEV
-if (!isDev || true) {
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js').catch(() => {})
-    })
-  }
+if (import.meta.env.PROD) {
+  void prepareOffline()
+  window.addEventListener('online', () => void prepareOffline())
 }
