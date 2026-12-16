@@ -76,9 +76,10 @@ export const useUserStore = defineStore('user', () => {
     friendCharacters.value = [...sortedFriends];
   };
 
-  if (typeof localStorage !== 'undefined') {
-    loadLocalFriends();
-  }
+  // 复用首次加载，避免聊天页在角色列表就绪前查找上次对话。
+  const initialFriends = typeof localStorage !== 'undefined'
+    ? loadLocalFriends().catch(error => console.error('Failed to load local friends:', error))
+    : Promise.resolve();
 
   const isLoggedIn = () => {
     return config.backendEnabled && !!token.value && !!user.value;
@@ -374,6 +375,7 @@ export const useUserStore = defineStore('user', () => {
     removeFriend,
     updateUserName,
     loadFriends,
+    waitForInitialFriends: () => initialFriends,
     loadLocalFriends
   };
 });

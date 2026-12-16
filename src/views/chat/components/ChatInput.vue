@@ -162,7 +162,7 @@ const getSuggestionButtonTitle = computed(() => {
   }
 }
 
-.chat-btn {
+:deep(.chat-btn) {
   background: transparent;
   color: var(--theme-primary);
   backdrop-filter: blur(15px);
@@ -171,12 +171,12 @@ const getSuggestionButtonTitle = computed(() => {
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
 }
 
-.chat-btn:hover:not(:disabled) {
+:deep(.chat-btn:hover:not(:disabled)) {
   color: var(--theme-primary-dark);
   border-color: var(--theme-primary-dark);
 }
 
-.chat-btn:disabled {
+:deep(.chat-btn:disabled) {
   opacity: 0.5;
   cursor: not-allowed;
 }

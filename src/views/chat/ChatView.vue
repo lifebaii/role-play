@@ -35,19 +35,15 @@
     />
 
     <div class="flex-1 flex flex-col min-w-0 relative overflow-hidden" style="height: 100%">
-      <div v-if="chatStore.isLoading" class="absolute inset-0 z-50 flex items-center justify-center bg-black/20 backdrop-blur-sm">
+      <div v-if="restoringChat || chatStore.isLoading" class="absolute inset-0 z-50 flex items-center justify-center bg-black/20 backdrop-blur-sm">
         <div class="flex flex-col items-center gap-3 bg-[var(--theme-card-bg)] p-8 rounded-2xl shadow-xl border border-theme-border">
           <div class="w-12 h-12 border-4 border-[var(--theme-primary)] border-t-transparent rounded-full animate-spin shadow-lg shadow-[var(--theme-primary)]/30"></div>
           <span class="text-theme-text-secondary font-medium">{{ t('common.loading') }}</span>
         </div>
       </div>
 
-      <div v-if="!chatStore.isLoading && !chatStore.currentCharacter" class="flex-1 flex items-center justify-center">
+      <div v-if="!chatStore.currentCharacter" v-show="!restoringChat && !chatStore.isLoading" class="flex-1 flex items-center justify-center">
         <div class="text-center px-4">
-          <div class="w-32 h-32 mx-auto mb-6 animate-float">
-            <img src="/pwa-512x512.png" alt="Logo" class="w-full h-full object-contain" style="filter: drop-shadow(0 25px 25px rgba(59, 130, 246, 0.3));" />
-          </div>
-          <h2 class="text-2xl font-bold gradient-text mb-2">{{ t('chat.startStory') }}</h2>
           <p class="text-theme-text-secondary mb-6">{{ t('chat.selectCharacter') }}</p>
           <button
             @click="sidebarOpen = !sidebarOpen"
@@ -355,7 +351,7 @@
           class="w-full px-4 py-2 sm:px-6 sm:py-3 text-white bg-gradient-to-r from-[var(--theme-primary)] to-[var(--theme-secondary)] hover:from-[var(--theme-primary-dark)] hover:to-[var(--theme-secondary-dark)] rounded-xl font-semibold shadow-lg hover:shadow-xl transform hover:-translate-y-0.5 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 text-sm sm:text-base"
           :disabled="!editingUserName.trim()"
         >
-            {{ t('chat.startStory') }}
+            {{ t('common.save') }}
           </button>
       </div>
     </div>
@@ -675,7 +671,6 @@ import { chat as llmChat } from '@/utils/llmClient'
 import type { Character } from '@/types'
 import type { CompiledRegexScript } from '@/composables/useChat'
 import { compileRegexScripts } from '@/utils/regexUtils'
-import { hasLocalUserName } from '@/utils/anonymousUser'
 import { userApi, v1Api } from '@/api'
 
 import ChatSidebar from './components/ChatSidebar.vue'
@@ -807,6 +802,7 @@ watch(showMenuDropdown, open => {
 watch(sidebarOpen, open => {
   if (open && !isPc()) showMenuDropdown.value = false
 })
+const restoringChat = ref(!chatStore.currentCharacter)
 const showUserNameDialog = ref(false)
 const editingUserName = ref('')
 const showRemoveFriendConfirm = ref(false)
@@ -1645,15 +1641,6 @@ async function saveUserName() {
   }
   showUserNameDialog.value = false
   await promptForIncompleteConfig()
-  
-  if (chatStore.lastCharacterId) {
-    const lastChar = userStore.friendCharacters.find(c => 
-      c.role_play?.id === chatStore.lastCharacterId || c.id === chatStore.lastCharacterId
-    )
-    if (lastChar) {
-      await chatStore.selectCharacter(lastChar)
-    }
-  }
 }
 
 async function handleRemoveFriend() {
@@ -1825,35 +1812,29 @@ onMounted(async () => {
   } else {
     chatStore.setUseCustomModel(true)
   }
-  if (userStore.isLoggedIn()) {
-    await userStore.loadFriends()
-  }
-  
   if (backendEnabled && userStore.isLoggedIn()) {
     loadLikedCharacters()
   }
-  
-  await loadCustomModelsFromStorage()
-  if (!hasLocalUserName()) {
-    editingUserName.value = ''
-    showUserNameDialog.value = true
-  } else {
-    await promptForIncompleteConfig()
-  }
-  
-  loadBackground()
 
-  await userDataStore.load()
-  
-  if (chatStore.lastCharacterId) {
-    const lastChar = userStore.friendCharacters.find(c => 
-      c.role_play?.id === chatStore.lastCharacterId || c.id === chatStore.lastCharacterId
-    )
-    if (lastChar) {
-      await chatStore.selectCharacter(lastChar)
+  try {
+    await Promise.all([userStore.waitForInitialFriends(), loadCustomModelsFromStorage(), userDataStore.load()])
+    if (!chatStore.currentCharacter && !chatStore.isLoading) {
+      const id = chatStore.lastCharacterId
+      const lastChar = id && friendCharacters.value.find(c => c.role_play?.id === id || c.id === id)
+      if (lastChar) {
+        await chatStore.selectCharacter(lastChar)
+      } else {
+        sidebarOpen.value = true
+      }
     }
+  } catch (error) {
+    console.error('Failed to restore chat:', error)
+    chatStore.isLoading = false
+    sidebarOpen.value = true
+  } finally {
+    restoringChat.value = false
   }
-  
+  loadBackground()
   loadCurrentCharacterAvatar()
 })
 

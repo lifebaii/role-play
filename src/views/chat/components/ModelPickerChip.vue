@@ -4,14 +4,8 @@
       type="button"
       :disabled="disabled"
       :title="currentModel ? `${t('chat.selectModel')}: ${currentModel}` : t('chat.selectModel')"
-      :class="[
-        'flex items-center gap-1.5 h-11 sm:h-[52px] px-1.5 sm:px-2 rounded-xl border transition-all duration-200',
-        'max-w-[38vw] sm:max-w-[11rem]',
-        isOpen
-          ? 'bg-[var(--theme-primary)]/15 border-[var(--theme-primary)]/40 text-theme-text-accent'
-          : 'bg-transparent border-theme-border/60 text-theme-text-secondary hover:bg-[var(--theme-card-hover)] hover:text-theme-text-primary',
-        disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
-      ]"
+      class="chat-btn flex items-center gap-1.5 h-11 sm:h-[52px] px-1.5 sm:px-2 rounded-2xl max-w-[38vw] sm:max-w-[11rem] transition-all duration-200"
+      :aria-expanded="isOpen"
       @click.stop="toggle"
     >
       <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -19,14 +13,11 @@
       </svg>
       <span
         v-if="currentModel"
-        :class="[
-          'hidden sm:inline truncate text-xs font-medium leading-none',
-          isOpen ? 'text-theme-text-accent' : ''
-        ]"
+        class="hidden sm:inline truncate text-xs font-medium leading-none"
       >{{ currentModel }}</span>
       <span
         v-else
-        class="hidden sm:inline truncate text-xs leading-none text-theme-text-secondary/70"
+        class="hidden sm:inline truncate text-xs leading-none"
       >{{ t('chat.selectModel') }}</span>
       <svg
         :class="['w-3 h-3 flex-shrink-0 opacity-60 transition-transform duration-200', isOpen ? 'rotate-180' : '']"
