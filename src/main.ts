@@ -12,8 +12,49 @@ import { prepareOffline } from './offline'
 installBackendRequestGuard()
 
 const keyboard = (navigator as Navigator & {
-  virtualKeyboard?: EventTarget & { boundingRect: DOMRectReadOnly }
+  virtualKeyboard?: EventTarget & { boundingRect: DOMRectReadOnly; overlaysContent: boolean }
 }).virtualKeyboard
+
+const androidApp = /Android|MiuiBrowser/i.test(navigator.userAgent) &&
+  window.matchMedia('(display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui)').matches
+let keyboardPoll: number | undefined
+let previousOverlay: boolean | undefined
+let appHeightBeforeFocus = 0
+let measuredKeyboard = false
+
+function stopKeyboardTracking() {
+  window.clearInterval(keyboardPoll)
+  keyboardPoll = undefined
+  appHeightBeforeFocus = 0
+  measuredKeyboard = false
+  if (keyboard && previousOverlay !== undefined) {
+    keyboard.overlaysContent = previousOverlay
+    previousOverlay = undefined
+  }
+  delete document.documentElement.dataset.chatKeyboardOpen
+}
+
+function trackAppKeyboard(input: HTMLElement) {
+  if (!androidApp || keyboardPoll !== undefined) return
+  appHeightBeforeFocus = chatFocusHeight
+  // Chromium 只有在覆盖模式下才可靠地提供键盘矩形。只在聊天输入时接管。
+  if (keyboard && 'overlaysContent' in keyboard) {
+    try {
+      const original = keyboard.overlaysContent
+      keyboard.overlaysContent = true
+      previousOverlay = original
+    } catch { /* 部分内核公开接口但不允许写入 */ }
+  }
+  // 系统下箭头可能不触发 blur/resize；仅在输入期间检查实际尺寸。
+  keyboardPoll = window.setInterval(() => {
+    if (document.activeElement !== input || document.hidden) {
+      stopKeyboardTracking()
+      clearChatKeyboardFallback()
+      return
+    }
+    setViewportHeight()
+  }, 150)
+}
 
 // 部分安卓桌面快捷方式覆盖式显示输入法，但不报告任何视口变化。
 let chatFocusHeight = 0
@@ -28,8 +69,9 @@ function clearChatKeyboardFallback() {
 
 function dismissChatKeyboard() {
   const input = document.activeElement
-  if (input instanceof HTMLInputElement && input.matches('.chat-input-area input')) input.blur()
+  stopKeyboardTracking()
   clearChatKeyboardFallback()
+  if (input instanceof HTMLInputElement && input.matches('.chat-input-area input')) input.blur()
 }
 
 function checkChatKeyboard(input: HTMLElement) {
@@ -39,12 +81,13 @@ function checkChatKeyboard(input: HTMLElement) {
   if (!chat) return
   chatFocusHeight = chat.clientHeight
   chatFocusedAt = performance.now()
+  trackAppKeyboard(input)
   fallbackTimer = window.setTimeout(() => {
     if (document.activeElement !== input || !chatFocusHeight) return
     setViewportHeight()
     if (!chatFocusHeight) return
     // 只限制聊天区域，不改系统测量值；一旦拿到真实高度立即撤销。
-    const reserve = Math.min(chatFocusHeight * 0.48, 420)
+    const reserve = androidApp ? Math.min(chatFocusHeight * 0.39, 360) : Math.min(chatFocusHeight * 0.48, 420)
     document.documentElement.style.setProperty('--chat-height-limit', `${Math.max(160, chatFocusHeight - reserve)}px`)
     document.documentElement.dataset.chatKeyboardFallback = 'true'
   }, 90)
@@ -60,15 +103,23 @@ function setViewportHeight() {
     : layoutHeight
   const height = Math.min(viewport?.height || bottom, bottom)
   if (height <= 0) return
-  if (chatFocusHeight && (height < chatFocusHeight - 80 || bounds?.height)) {
-    clearChatKeyboardFallback()
+  const hasRect = !!bounds && bounds.height > 0 && bounds.top > 0
+  if (appHeightBeforeFocus && !measuredKeyboard && (hasRect || height < appHeightBeforeFocus - 80)) {
+    measuredKeyboard = true
+    document.documentElement.dataset.chatKeyboardOpen = 'true'
+  } else if (measuredKeyboard && !hasRect && height >= appHeightBeforeFocus - 16) {
+    // 系统收起后主动解除焦点，下一次点同一输入框也能重新检测。
+    dismissChatKeyboard()
   }
+  if (chatFocusHeight && (height < chatFocusHeight - 80 || hasRect)) clearChatKeyboardFallback()
   // 系统已缩小窗口时，不再叠加键盘动画期间遗留的偏移。
   const top = Math.max(0, Math.min(viewport?.offsetTop ?? 0, bottom - height))
   const style = document.documentElement.style
-  style.setProperty('--vh', `${height * 0.01}px`)
-  style.setProperty('--app-height', `${height}px`)
-  style.setProperty('--viewport-top', `${top}px`)
+  if (style.getPropertyValue('--app-height') !== `${height}px`) {
+    style.setProperty('--vh', `${height * 0.01}px`)
+    style.setProperty('--app-height', `${height}px`)
+  }
+  if (style.getPropertyValue('--viewport-top') !== `${top}px`) style.setProperty('--viewport-top', `${top}px`)
 }
 
 setViewportHeight()
@@ -97,7 +148,10 @@ function syncAfterKeyboardTransition() {
 }
 window.addEventListener('pageshow', syncAfterKeyboardTransition)
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) clearChatKeyboardFallback()
+  if (document.hidden) {
+    if (androidApp) dismissChatKeyboard()
+    else clearChatKeyboardFallback()
+  }
   else syncAfterKeyboardTransition()
 })
 // 有些安卓浏览器收起输入法时保留焦点，甚至不发送 resize。
@@ -121,6 +175,7 @@ document.addEventListener('click', event => {
 document.addEventListener('focusout', syncAfterKeyboardTransition)
 document.addEventListener('focusout', e => {
   if (!(e.target instanceof Element) || !e.target.matches('.chat-input-area input')) return
+  stopKeyboardTracking()
   window.clearTimeout(fallbackTimer)
   if (e.relatedTarget instanceof Element && e.relatedTarget.closest('.chat-input-area button')) {
     fallbackTimer = window.setTimeout(clearChatKeyboardFallback, 100)
@@ -128,8 +183,8 @@ document.addEventListener('focusout', e => {
     clearChatKeyboardFallback()
   }
 })
-window.addEventListener('pagehide', clearChatKeyboardFallback)
-window.addEventListener('orientationchange', clearChatKeyboardFallback)
+window.addEventListener('pagehide', dismissChatKeyboard)
+window.addEventListener('orientationchange', dismissChatKeyboard)
 
 // 其他表单仍可滚动到焦点；聊天输入栏直接跟随可视视口。
 document.addEventListener('focusin', (e) => {

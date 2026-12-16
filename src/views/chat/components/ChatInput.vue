@@ -173,6 +173,12 @@ html[data-chat-keyboard-fallback] .chat-input-field {
   padding-bottom: calc(var(--safe-area-inset-bottom) + 0.5rem);
 }
 
+/* 键盘已经盖住系统导航区，不重复留出底部安全区。 */
+html[data-chat-keyboard-open] .chat-input-area,
+html[data-chat-keyboard-fallback] .chat-input-area {
+  padding-bottom: 0.5rem;
+}
+
 .btn-fixed {
   width: 44px;
   height: 44px;
