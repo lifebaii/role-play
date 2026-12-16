@@ -16,11 +16,19 @@ const keyboard = (navigator as Navigator & {
 
 // 部分安卓桌面快捷方式覆盖式显示输入法，但不报告任何视口变化。
 let chatFocusHeight = 0
+let chatFocusedAt = 0
 let fallbackTimer: number | undefined
 function clearChatKeyboardFallback() {
   window.clearTimeout(fallbackTimer)
   chatFocusHeight = 0
   document.documentElement.style.removeProperty('--chat-height-limit')
+  delete document.documentElement.dataset.chatKeyboardFallback
+}
+
+function dismissChatKeyboard() {
+  const input = document.activeElement
+  if (input instanceof HTMLInputElement && input.matches('.chat-input-area input')) input.blur()
+  clearChatKeyboardFallback()
 }
 
 function checkChatKeyboard(input: HTMLElement) {
@@ -29,6 +37,7 @@ function checkChatKeyboard(input: HTMLElement) {
   const chat = input.closest<HTMLElement>('.chat-container')
   if (!chat) return
   chatFocusHeight = chat.clientHeight
+  chatFocusedAt = performance.now()
   fallbackTimer = window.setTimeout(() => {
     if (document.activeElement !== input || !chatFocusHeight) return
     setViewportHeight()
@@ -36,7 +45,8 @@ function checkChatKeyboard(input: HTMLElement) {
     // 只限制聊天区域，不改系统测量值；一旦拿到真实高度立即撤销。
     const reserve = Math.min(chatFocusHeight * 0.48, 420)
     document.documentElement.style.setProperty('--chat-height-limit', `${Math.max(160, chatFocusHeight - reserve)}px`)
-  }, 450)
+    document.documentElement.dataset.chatKeyboardFallback = 'true'
+  }, 90)
 }
 
 function setViewportHeight() {
@@ -61,10 +71,21 @@ function setViewportHeight() {
 }
 
 setViewportHeight()
-window.addEventListener('resize', setViewportHeight)
-window.visualViewport?.addEventListener('resize', setViewportHeight)
+function handleViewportResize() {
+  setViewportHeight()
+  // 部分浏览器收起键盘时只发送 resize，不改变可读高度或输入焦点。
+  if (performance.now() - chatFocusedAt > 500 && document.documentElement.hasAttribute('data-chat-keyboard-fallback') &&
+      (window.visualViewport?.height ?? window.innerHeight) >= chatFocusHeight - 2) {
+    dismissChatKeyboard()
+  }
+}
+window.addEventListener('resize', handleViewportResize)
+window.visualViewport?.addEventListener('resize', handleViewportResize)
 window.visualViewport?.addEventListener('scroll', setViewportHeight)
-keyboard?.addEventListener('geometrychange', setViewportHeight)
+keyboard?.addEventListener('geometrychange', () => {
+  if (chatFocusHeight && !keyboard.boundingRect.height) dismissChatKeyboard()
+  setViewportHeight()
+})
 
 // 部分桌面启动的 PWA 在焦点切换或回到前台时只发一次事件，最终尺寸稍后才可读。
 let viewportTimer: number | undefined
@@ -78,20 +99,33 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) clearChatKeyboardFallback()
   else syncAfterKeyboardTransition()
 })
-// 安卓返回键可能只收起键盘而保留焦点。点消息区可退出避让，再点输入框可重新触发。
+// 有些安卓浏览器收起输入法时保留焦点，甚至不发送 resize。
+document.addEventListener('keydown', event => {
+  if (chatFocusHeight && !event.isComposing && ['Escape', 'GoBack', 'BrowserBack'].includes(event.key)) {
+    dismissChatKeyboard()
+  }
+})
+document.addEventListener('pointerdown', event => {
+  if (!chatFocusHeight || !(event.target instanceof Element)) return
+  // 点击消息或键盘收起后露出的空白区域。不要在发送按钮触发 click 前移动它。
+  if (!event.target.closest('.chat-input-area, button, a, input, textarea, select, [role="button"]')) {
+    dismissChatKeyboard()
+  }
+}, true)
 document.addEventListener('click', event => {
-  const input = document.activeElement
-  if (!(input instanceof HTMLInputElement) || !input.matches('.chat-input-area input')) return
-  if (chatFocusHeight && event.target instanceof Element && event.target.closest('[data-scrollable]')) {
-    input.blur()
+  if (event.target instanceof Element && event.target.closest('[data-dismiss-chat-keyboard]')) {
+    dismissChatKeyboard()
   }
 })
 document.addEventListener('focusout', syncAfterKeyboardTransition)
 document.addEventListener('focusout', e => {
   if (!(e.target instanceof Element) || !e.target.matches('.chat-input-area input')) return
-  // 等待按钮的 click 完成，避免失焦时发送按钮先移出触点。
   window.clearTimeout(fallbackTimer)
-  fallbackTimer = window.setTimeout(clearChatKeyboardFallback, 160)
+  if (e.relatedTarget instanceof Element && e.relatedTarget.closest('.chat-input-area button')) {
+    fallbackTimer = window.setTimeout(clearChatKeyboardFallback, 100)
+  } else {
+    clearChatKeyboardFallback()
+  }
 })
 window.addEventListener('pagehide', clearChatKeyboardFallback)
 window.addEventListener('orientationchange', clearChatKeyboardFallback)

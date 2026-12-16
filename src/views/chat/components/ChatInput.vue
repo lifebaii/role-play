@@ -11,7 +11,7 @@
           @select="$emit('selectModel', $event)"
           @manage="$emit('manageModel')"
         />
-        <div class="flex-1 min-w-0">
+        <div class="relative flex-1 min-w-0">
           <input
             v-model="inputText"
             type="text"
@@ -24,6 +24,17 @@
             :style="{ visibility: isStreaming ? 'hidden' : 'visible' }"
             @focus="$emit('focus')"
           />
+          <button
+            v-if="!isStreaming"
+            type="button"
+            data-dismiss-chat-keyboard
+            :aria-label="t('chat.hide')"
+            class="absolute right-0 top-0 h-full w-11 items-center justify-center text-theme-text-primary"
+          >
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m6 9 6 6 6-6" />
+            </svg>
+          </button>
         </div>
         <button
           v-if="isStreaming"
@@ -146,6 +157,18 @@ const getSuggestionButtonTitle = computed(() => {
 </script>
 
 <style scoped>
+[data-dismiss-chat-keyboard] {
+  display: none;
+}
+
+html[data-chat-keyboard-fallback] [data-dismiss-chat-keyboard] {
+  display: flex;
+}
+
+html[data-chat-keyboard-fallback] .chat-input-field {
+  padding-right: 2.75rem;
+}
+
 .chat-input-area {
   padding-bottom: calc(var(--safe-area-inset-bottom) + 0.5rem);
 }
