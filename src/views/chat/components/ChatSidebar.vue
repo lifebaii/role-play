@@ -219,6 +219,9 @@
       <span v-else-if="offlineState === 'applying'">正在切换版本…</span>
       <span v-else-if="offlineState === 'unsupported'">当前环境不支持离线缓存</span>
       <span v-else>正在准备离线聊天页面…</span>
+      <button v-if="keyboardReport" type="button" class="block w-full py-2 text-theme-text-accent" @click="showKeyboardReport">
+        键盘检测结果
+      </button>
     </div>
     
     <div v-if="userStore.user" class="p-3 bg-gradient-to-r from-[var(--theme-gradient-start)]/10 to-[var(--theme-gradient-end)]/10 flex-shrink-0" style="padding-bottom: calc(var(--safe-area-inset-bottom, 0px) + 0.75rem);">
@@ -312,6 +315,7 @@ import { useRouter } from 'vue-router'
 import { useChatStore } from '@/stores/chat'
 import { useUserStore } from '@/stores/user'
 import { offlineState, prepareOffline, checking, checkResult } from '@/offline'
+import { keyboardReport } from '@/chatKeyboard'
 import type { Character } from '@/types'
 import { getAvatarUrl, preloadAvatars, getCharacterDisplayName, getCharacterDisplayDescription, useAvatar } from '@/composables/useAvatar'
 import { clearCharacterAvatarCache, getFriendAvatar, getFriendMetaList, reorderLocalFriendsByIds } from '@/utils/localFriendStorage'
@@ -485,6 +489,10 @@ onMounted(() => {
 
 function retryDefaults() {
   if (userStore.defaultsFailed) void userStore.loadDefaults()
+}
+
+function showKeyboardReport() {
+  window.alert(keyboardReport.value)
 }
 
 onUnmounted(() => {
