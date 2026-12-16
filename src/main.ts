@@ -10,23 +10,50 @@ import { i18n } from './locales'
 
 installBackendRequestGuard()
 
+const keyboard = (navigator as Navigator & {
+  virtualKeyboard?: EventTarget & { boundingRect: DOMRectReadOnly }
+}).virtualKeyboard
+
 function setViewportHeight() {
-  // 键盘弹出时，浏览器可能只平移或缩小可视视口，布局视口不变。
+  // 独立窗口有时只更新布局视口；键盘覆盖页面时则单独上报遮挡区域。
   const viewport = window.visualViewport
-  const height = viewport?.height ?? window.innerHeight
+  const layoutHeight = Math.min(window.innerHeight, document.documentElement.clientHeight || window.innerHeight)
+  const bounds = keyboard?.boundingRect
+  const bottom = bounds && bounds.height > 0 && bounds.top > 0
+    ? Math.min(layoutHeight, bounds.top)
+    : layoutHeight
+  const height = Math.min(viewport?.height || bottom, bottom)
+  if (height <= 0) return
+  // 系统已缩小窗口时，不再叠加键盘动画期间遗留的偏移。
+  const top = Math.max(0, Math.min(viewport?.offsetTop ?? 0, bottom - height))
   const style = document.documentElement.style
   style.setProperty('--vh', `${height * 0.01}px`)
   style.setProperty('--app-height', `${height}px`)
-  style.setProperty('--viewport-top', `${viewport?.offsetTop ?? 0}px`)
+  style.setProperty('--viewport-top', `${top}px`)
 }
 
 setViewportHeight()
 window.addEventListener('resize', setViewportHeight)
 window.visualViewport?.addEventListener('resize', setViewportHeight)
 window.visualViewport?.addEventListener('scroll', setViewportHeight)
+keyboard?.addEventListener('geometrychange', setViewportHeight)
+
+// 部分桌面启动的 PWA 在焦点切换或回到前台时只发一次事件，最终尺寸稍后才可读。
+let viewportTimer: number | undefined
+function syncAfterKeyboardTransition() {
+  setViewportHeight()
+  window.clearTimeout(viewportTimer)
+  viewportTimer = window.setTimeout(setViewportHeight, 400)
+}
+window.addEventListener('pageshow', syncAfterKeyboardTransition)
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) syncAfterKeyboardTransition()
+})
+document.addEventListener('focusout', syncAfterKeyboardTransition)
 
 // 其他表单仍可滚动到焦点；聊天输入栏直接跟随可视视口。
 document.addEventListener('focusin', (e) => {
+  syncAfterKeyboardTransition()
   const target = e.target as HTMLElement
   if (target.matches('input:not(.chat-input-field), textarea')) {
     setTimeout(() => {
