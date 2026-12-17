@@ -56,12 +56,6 @@
             </div>
           </div>
           <div class="flex items-center gap-1">
-            <button type="button" class="min-h-11 text-xs font-medium text-theme-text-accent hover:text-[var(--theme-primary-dark)] flex items-center gap-1 px-2 py-1 rounded-lg active:bg-[var(--theme-card-hover)]" @click="openFilePicker">
-              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
-              </svg>
-              {{ t('sidebar.import') }}
-            </button>
             <button type="button" class="min-h-11 px-1 text-xs font-medium text-theme-text-accent" :aria-expanded="pasteOpen" @click="pasteOpen = !pasteOpen">粘贴</button>
             <button
               @click="$emit('openCreateCharacter')"
@@ -85,15 +79,13 @@
           </div>
         </div>
         
-        <div ref="filePanel" hidden class="mb-3 p-3 rounded-xl chat-card text-sm text-theme-text-primary">
-          <div class="flex items-center justify-between">
-            <span>导入 JSON / PNG 角色卡</span>
-            <button type="button" class="p-2 text-theme-text-accent" @click="closeFilePicker">关闭</button>
-          </div>
-          <input ref="fileInput" type="file" :multiple="!singleFilePicker" aria-label="选择角色卡文件"
-            class="block w-full py-2 file:mr-2 file:rounded-lg file:border-0 file:px-3 file:py-2 file:bg-[var(--theme-primary)] file:text-white"
-            @cancel="closeFilePicker" @change="handleImportUserCharacter" />
-          <p class="text-xs text-theme-text-secondary">如果没有弹出文件管理器，请点上方“选择文件”。</p>
+        <div class="mb-3 flex items-center gap-2 px-1 text-xs text-theme-text-secondary">
+          <label for="character-card-file" class="shrink-0 cursor-pointer">
+            {{ t('sidebar.import') }}角色卡<br>JSON / PNG
+          </label>
+          <input id="character-card-file" type="file" :multiple="!singleFilePicker"
+            class="block min-w-0 flex-1 file:mr-2 file:min-h-11 file:rounded-lg file:border-0 file:px-3 file:bg-[var(--theme-primary)] file:text-white"
+            @change="handleImportUserCharacter" />
         </div>
         <div v-if="pasteOpen" class="mb-2 px-2 text-xs text-theme-text-secondary">
           <textarea v-model="cardText" aria-label="角色卡 JSON" placeholder="长按粘贴角色卡 JSON" rows="4" class="w-full p-2 rounded-xl chat-input-field text-base"></textarea>
@@ -503,33 +495,10 @@ onUnmounted(() => {
   window.removeEventListener('online', retryDefaults)
 })
 
-// 安卓使用单选。保留可见的原生控件，兼容忽略脚本调用的桌面浏览器。
+// 直接触摸原生控件，不依赖桌面 WebView 支持脚本唤起文件管理器。
 const singleFilePicker = /Android|MiuiBrowser/i.test(navigator.userAgent)
-const filePanel = ref<HTMLElement | null>(null)
-const fileInput = ref<HTMLInputElement | null>(null)
 const pasteOpen = ref(false)
 const cardText = ref('')
-
-function openFilePicker() {
-  const input = fileInput.value
-  if (!input || !filePanel.value) return
-  pasteOpen.value = false
-  // 必须在本次点击内同步显示并调用，不能等待 nextTick 丢失用户手势。
-  filePanel.value.hidden = false
-  if (typeof input.showPicker === 'function') {
-    try {
-      input.showPicker()
-      return
-    } catch {
-      // 部分 WebView 暴露了 showPicker 但不支持调用。
-    }
-  }
-  input.click()
-}
-
-function closeFilePicker() {
-  if (filePanel.value) filePanel.value.hidden = true
-}
 
 function closePaste() {
   pasteOpen.value = false
@@ -544,7 +513,7 @@ function handleImportUserCharacter(event: Event) {
   const input = event.target as HTMLInputElement
   const files = Array.from(input.files || [])
   input.value = ''
-  if (files.length) emit('importCharacter', files, closeFilePicker)
+  if (files.length) emit('importCharacter', files)
 }
 </script>
 
