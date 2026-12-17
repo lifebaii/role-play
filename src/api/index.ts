@@ -1031,7 +1031,7 @@ export const v1Api = {
     }
   },
 
-  chatCompletion: async (options: V1ChatCompletionOptions): Promise<string> => {
+  chatCompletion: async (options: V1ChatCompletionOptions, signal?: AbortSignal): Promise<string> => {
     assertBackendEnabled()
     let token = localStorage.getItem('user_token')
     const url = `${API_BASE}/v1/chat/completions`
@@ -1054,7 +1054,8 @@ export const v1Api = {
         'Content-Type': 'application/json',
         ...(token ? { 'Authorization': `Bearer ${token}` } : {})
       },
-      body: JSON.stringify(requestBody)
+      body: JSON.stringify(requestBody),
+      signal
     })
     
     if (!response.ok) {

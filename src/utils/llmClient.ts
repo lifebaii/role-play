@@ -253,11 +253,12 @@ export async function* streamChat(
 export async function chat(
   config: CustomModelConfig,
   messages: LLMMessage[],
-  options: LLMOptions = {}
+  options: LLMOptions = {},
+  signal?: AbortSignal
 ): Promise<string> {
   let fullContent = ''
 
-  for await (const chunk of streamChat(config, messages, options)) {
+  for await (const chunk of streamChat(config, messages, options, signal)) {
     fullContent += chunk
   }
 

@@ -1141,6 +1141,19 @@ function toggleSuggestionButton() {
   localStorage.setItem(suggestionButtonKey, String(showSuggestionButton.value))
 }
 
+watch(() => chatStore.completedReplyId, id => {
+  const last = chatStore.messages[chatStore.messages.length - 1]
+  if (!showSuggestionButton.value || chatStore.isStreaming || chatStore.isLoading ||
+      !id || last?.id !== id || last.role !== 'assistant') return
+  void fetchSuggestions({ autoShow: true, force: true })
+}, { flush: 'post' })
+
+watch(() => chatStore.currentSessionId, () => {
+  chatStore.cancelSuggestions()
+  chatStore.suggestions = []
+  chatStore.lastSuggestionsMessagesSnapshot = ''
+})
+
 function handleLoadMore() {
   if (isLoadingMore.value || !chatStore.hasMoreMessages) return
   isLoadingMore.value = true
@@ -1414,6 +1427,7 @@ async function handleImportChat(event: Event) {
 }
 
 async function fetchSuggestions(options: { autoShow?: boolean, force?: boolean } = {}) {
+  if (!showSuggestionButton.value || chatStore.isStreaming) return
   // 如果正在生成，则取消之前的请求
   if (chatStore.isGeneratingSuggestions) {
     chatStore.cancelSuggestions()
@@ -1436,6 +1450,7 @@ async function fetchSuggestions(options: { autoShow?: boolean, force?: boolean }
     return
   }
   
+  const sessionId = chatStore.currentSessionId
   const currentMessagesSnapshot = JSON.stringify(chatStore.messages.slice(-6))
   if (!force && chatStore.suggestions.length > 0 && chatStore.lastSuggestionsMessagesSnapshot === currentMessagesSnapshot) {
     if (autoShow) {
@@ -1478,6 +1493,7 @@ async function fetchSuggestions(options: { autoShow?: boolean, force?: boolean }
       filteredHistory,
       ''
     )
+    if (abortController.signal.aborted) return
     
     const context = contextResult.messages
     
@@ -1492,7 +1508,8 @@ async function fetchSuggestions(options: { autoShow?: boolean, force?: boolean }
       response = await llmChat(
         chatStore.customModelConfig,
         context as any,
-        { temperature: 1.0 }
+        { temperature: 1.0 },
+        abortController.signal
       )
     } else {
       // 使用内置模型调用 API（共用相同的上下文）
@@ -1521,7 +1538,7 @@ async function fetchSuggestions(options: { autoShow?: boolean, force?: boolean }
         temperature: 1.0,
         model: modelToUse,
         mode: 'suggestions'
-      })
+      }, abortController.signal)
     }
     
     // 检查请求是否已被取消，或角色是否已切换
@@ -1531,7 +1548,8 @@ async function fetchSuggestions(options: { autoShow?: boolean, force?: boolean }
     
     // 检查角色是否还是原来的角色
     const currentId = chatStore.currentCharacter?.role_play?.id || chatStore.currentCharacter?.id
-    if (currentId !== currentCharacterId) {
+    if (currentId !== currentCharacterId || chatStore.currentSessionId !== sessionId ||
+        JSON.stringify(chatStore.messages.slice(-6)) !== currentMessagesSnapshot) {
       return
     }
     
@@ -1582,9 +1600,9 @@ async function fetchSuggestions(options: { autoShow?: boolean, force?: boolean }
     if (autoShow) {
       chatStore.showSuggestions = parsedSuggestions.length > 0
     }
-    chatStore.lastSuggestionsMessagesSnapshot = JSON.stringify(chatStore.messages.slice(-6))
+    chatStore.lastSuggestionsMessagesSnapshot = currentMessagesSnapshot
   } catch (error: any) {
-    if (error.name === 'AbortError') {
+    if (abortController.signal.aborted || error.name === 'AbortError') {
       return
     }
     
@@ -1597,10 +1615,10 @@ async function fetchSuggestions(options: { autoShow?: boolean, force?: boolean }
   } finally {
     // 检查角色是否还是原来的角色，只有在角色未切换时才更新状态
     const finalCharacterId = chatStore.currentCharacter?.role_play?.id || chatStore.currentCharacter?.id
-    if (finalCharacterId === currentCharacterId) {
+    if (!abortController.signal.aborted && finalCharacterId === currentCharacterId && chatStore.currentSessionId === sessionId) {
       chatStore.isGeneratingSuggestions = false
+      chatStore.stopSuggestionsTimer()
     }
-    chatStore.stopSuggestionsTimer()
   }
 }
 
@@ -1609,14 +1627,8 @@ function handleToggleSuggestions() {
     // 如果已经显示，则隐藏
     chatStore.showSuggestions = false
   } else {
-    // 如果没有显示
-    if (chatStore.suggestions.length > 0) {
-      // 如果有已有建议，直接显示
-      chatStore.showSuggestions = true
-    } else {
-      // 如果没有建议，则获取并显示
-      fetchSuggestions({ autoShow: true })
-    }
+    // 仅复用与当前上下文匹配的建议。
+    void fetchSuggestions({ autoShow: true })
   }
 }
 
@@ -1886,6 +1898,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  chatStore.cancelSuggestions()
   window.removeEventListener('storage', handleImportStorage)
   window.removeEventListener('pageshow', refreshImportedCards)
   document.removeEventListener('visibilitychange', refreshImportedCards)

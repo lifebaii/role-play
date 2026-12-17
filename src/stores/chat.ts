@@ -190,6 +190,8 @@ export const useChatStore = defineStore('chat', () => {
   const error = ref<string | null>(null)
   const streamingContent = ref('')
   const wasManuallyStopped = ref(false)
+  // 只记录当前会话正常完成的回复，切换角色、加载历史和取消不会触发。
+  const completedReplyId = ref('')
   const currentWaitTime = ref('0.0')
   const userStore = useUserStore()
   const userName = computed(() => userStore.effectiveUserName)
@@ -1041,6 +1043,11 @@ const globalDefaultModel = ref('')
     const streamBuiltinModel = selectedModel.value || globalDefaultModel.value
 
     backgroundStreams.value = new Map(backgroundStreams.value).set(characterId, ctx)
+    if (currentCharacter.value?.id === characterId && ctx.sessionId === currentSessionId.value) {
+      cancelSuggestions()
+      suggestions.value = []
+      lastSuggestionsMessagesSnapshot.value = ''
+    }
     startTimerFor(ctx)
     syncStreamToView(characterId)
 
@@ -1139,6 +1146,10 @@ const globalDefaultModel = ref('')
       await persistMessages(characterId, messagesToSave as any, ctx.sessionId)
 
       syncStreamToView(characterId)
+      if (!ctx.abortController.signal.aborted && currentContent.trim() && !currentContent.trimStart().startsWith('[Error:') &&
+          currentCharacter.value?.id === characterId && ctx.sessionId === currentSessionId.value) {
+        completedReplyId.value = ctx.messages[msgIndex].id
+      }
     } catch (e: any) {
       if (e.name === 'AbortError' || e.message === 'The operation was aborted.') {
         if (!ctx.streamingContent) {
@@ -1626,6 +1637,7 @@ const globalDefaultModel = ref('')
     deleteChatSessionById,
     clearAllHistoryOfCharacter,
     wasManuallyStopped,
+    completedReplyId,
     // 分页相关
     PAGE_SIZE,
     displayOffset,
