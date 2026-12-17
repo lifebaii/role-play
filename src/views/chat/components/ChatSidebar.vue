@@ -87,6 +87,13 @@
             class="block min-w-0 flex-1 file:mr-2 file:min-h-11 file:rounded-lg file:border-0 file:px-3 file:bg-[var(--theme-primary)] file:text-white"
             @change="handleImportUserCharacter" />
         </div>
+        <div v-if="singleFilePicker && (standalone || browserImport)" class="mb-3 px-1 text-xs text-theme-text-secondary">
+          <template v-if="standalone">
+            <a :href="importUrl" target="_blank" rel="noopener noreferrer" class="block py-2 text-sm font-medium text-theme-text-accent">在浏览器中导入 ↗</a>
+            <p>若仍在桌面版打开，请长按复制链接，用小米浏览器普通标签页打开。</p>
+          </template>
+          <p v-else>在上方选择角色卡，导入后返回桌面版。请使用同一浏览器的普通标签页。</p>
+        </div>
         <div v-if="pasteOpen" class="mb-2 px-2 text-xs text-theme-text-secondary">
           <textarea v-model="cardText" aria-label="角色卡 JSON" placeholder="长按粘贴角色卡 JSON" rows="4" class="w-full p-2 rounded-xl chat-input-field text-base"></textarea>
           <div class="flex">
@@ -320,7 +327,7 @@
 
 <script setup lang="ts">
 import { watch, ref, onMounted, onUnmounted, computed } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useChatStore } from '@/stores/chat'
 import { useUserStore } from '@/stores/user'
 import { offlineState, prepareOffline, checking, checkResult } from '@/offline'
@@ -346,6 +353,10 @@ const props = defineProps<{
 }>()
 
 const router = useRouter()
+const route = useRoute()
+const browserImport = computed(() => route.query.import === 'card')
+const standalone = window.matchMedia('(display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui)').matches
+const importUrl = new URL(`${import.meta.env.BASE_URL}#/chat?import=card`, location.origin).href
 
 const emit = defineEmits<{
   (e: 'applyUpdate'): void

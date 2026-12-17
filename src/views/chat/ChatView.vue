@@ -669,6 +669,7 @@
 
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useChatStore } from '@/stores/chat'
 import { applyUpdate, offlineState } from '@/offline'
 import { useUserStore } from '@/stores/user'
@@ -796,6 +797,10 @@ const isPc = () => window.innerWidth >= 1024
 // 从 localStorage 读取侧边栏状态，手机端默认关闭，PC端读取保存的状态
 const savedSidebarState = localStorage.getItem('sidebarOpen')
 const sidebarOpen = ref(isPc() ? (savedSidebarState !== null ? savedSidebarState === 'true' : true) : false)
+const route = useRoute()
+watch(() => route.query.import, mode => {
+  if (mode === 'card') sidebarOpen.value = true
+}, { immediate: true })
 
 // 监听侧边栏状态变化，只有PC端才保存到 localStorage
 watch(sidebarOpen, (newValue) => {
@@ -930,6 +935,20 @@ async function handleSaveCharacter(data: any) {
   }
 }
 
+// 同源窗口只共享导入完成标记；角色内容仍从当前浏览器的 IndexedDB 读取。
+const importMarker = 'role_play_character_imported_at'
+let lastImport = localStorage.getItem(importMarker)
+async function refreshImportedCards() {
+  const marker = localStorage.getItem(importMarker)
+  if (document.hidden || !marker || marker === lastImport) return
+  lastImport = marker
+  await userStore.waitForInitialFriends()
+  await userStore.loadLocalFriends()
+}
+function handleImportStorage(event: StorageEvent) {
+  if (event.key === importMarker) void refreshImportedCards()
+}
+
 async function onImportCharacter(files: File[], onSuccess?: () => void) {
   try {
     const result = await handleImportUserCharacter(files)
@@ -939,6 +958,12 @@ async function onImportCharacter(files: File[], onSuccess?: () => void) {
         return
       }
       onSuccess?.()
+      lastImport = String(Date.now())
+      try {
+        localStorage.setItem(importMarker, lastImport)
+      } catch {
+        // 通知其他窗口失败时，已写入的角色仍然有效。
+      }
       let message = t('chat.importCharactersSuccess', { successCount: result.successCount })
       if (result.failCount > 0) {
         message += t('chat.importCharactersPartialFail', { failCount: result.failCount })
@@ -1799,6 +1824,9 @@ watch(() => chatStore.currentCharacter?.role_play?.id || chatStore.currentCharac
 })
 
 onMounted(async () => {
+  window.addEventListener('storage', handleImportStorage)
+  window.addEventListener('pageshow', refreshImportedCards)
+  document.addEventListener('visibilitychange', refreshImportedCards)
   const urlParams = new URLSearchParams(window.location.search)
   const tokenFromUrl = urlParams.get('token')
   const isNewFromUrl = urlParams.get('is_new') === 'true'
@@ -1858,6 +1886,9 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  window.removeEventListener('storage', handleImportStorage)
+  window.removeEventListener('pageshow', refreshImportedCards)
+  document.removeEventListener('visibilitychange', refreshImportedCards)
   showMenuDropdown.value = false
   backgroundLoadVersion++
   if (currentCharacterBgObjectUrl) URL.revokeObjectURL(currentCharacterBgObjectUrl)
