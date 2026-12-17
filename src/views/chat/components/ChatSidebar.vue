@@ -57,12 +57,13 @@
           </div>
           <div class="flex items-center gap-1">
             <label class="relative min-h-11 text-xs font-medium text-theme-text-accent hover:text-[var(--theme-primary-dark)] flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-[var(--theme-primary)]/10 transition-all cursor-pointer">
-              <input type="file" multiple :aria-label="t('sidebar.import')" class="absolute inset-0 z-10 w-full h-full opacity-0 cursor-pointer" @click="showPasteOption = true" @change="handleImportUserCharacter" />
+              <input type="file" :multiple="!singleFilePicker" :aria-label="t('sidebar.import')" class="absolute inset-0 z-10 w-full h-full opacity-0 cursor-pointer" @change="handleImportUserCharacter" />
               <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
               </svg>
               {{ t('sidebar.import') }}
             </label>
+            <button type="button" class="min-h-11 px-1 text-xs font-medium text-theme-text-accent" :aria-expanded="pasteOpen" @click="pasteOpen = !pasteOpen">粘贴</button>
             <button
               @click="$emit('openCreateCharacter')"
               class="text-xs font-medium text-theme-text-accent hover:text-[var(--theme-primary-dark)] flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-[var(--theme-primary)]/10 transition-all"
@@ -85,13 +86,12 @@
           </div>
         </div>
         
-        <div v-if="showPasteOption" class="mb-2 px-2 text-xs text-theme-text-secondary">
-          <button type="button" class="py-2 text-theme-text-accent" @click="pasteOpen = !pasteOpen">无法选文件？粘贴 JSON 角色卡</button>
-          <button type="button" class="float-right p-2" @click="closePaste">关闭</button>
-          <template v-if="pasteOpen">
-            <textarea v-model="cardText" aria-label="角色卡 JSON" placeholder="粘贴角色卡 JSON" rows="4" class="w-full p-2 rounded-xl chat-input-field text-base"></textarea>
-            <button type="button" class="w-full p-3 text-theme-text-accent" :disabled="!cardText.trim()" @click="importPastedCard">确认导入</button>
-          </template>
+        <div v-if="pasteOpen" class="mb-2 px-2 text-xs text-theme-text-secondary">
+          <textarea v-model="cardText" aria-label="角色卡 JSON" placeholder="长按粘贴角色卡 JSON" rows="4" class="w-full p-2 rounded-xl chat-input-field text-base"></textarea>
+          <div class="flex">
+            <button type="button" class="flex-1 p-3" @click="closePaste">取消</button>
+            <button type="button" class="flex-1 p-3 text-theme-text-accent disabled:opacity-50" :disabled="!cardText.trim()" @click="importPastedCard">确认导入</button>
+          </div>
         </div>
         <draggable
           v-if="friendCharacters.length > 0"
@@ -494,12 +494,12 @@ onUnmounted(() => {
   window.removeEventListener('online', retryDefaults)
 })
 
-const showPasteOption = ref(false)
+// 部分安卓桌面浏览器不实现多文件选择。直接使用原生单选，不拦截点击。
+const singleFilePicker = /Android|MiuiBrowser/i.test(navigator.userAgent)
 const pasteOpen = ref(false)
 const cardText = ref('')
 
 function closePaste() {
-  showPasteOption.value = false
   pasteOpen.value = false
   cardText.value = ''
 }
@@ -512,10 +512,7 @@ function handleImportUserCharacter(event: Event) {
   const input = event.target as HTMLInputElement
   const files = Array.from(input.files || [])
   input.value = ''
-  if (files.length) {
-    showPasteOption.value = false
-    emit('importCharacter', files)
-  }
+  if (files.length) emit('importCharacter', files)
 }
 </script>
 
