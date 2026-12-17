@@ -1,6 +1,5 @@
 <template>
   <div
-    ref="messageRef"
     class="flex flex-col group"
     :class="message.role === 'user' ? 'items-end' : 'items-start'"
   >
@@ -48,8 +47,7 @@
     </div>
     <div
       v-else-if="shouldShowBubble"
-      ref="bubbleRef"
-      class="max-w-[95%] sm:max-w-[95%] p-0 rounded-2xl shadow-xl shadow-[var(--theme-shadow-light)] text-base leading-relaxed transition-all duration-200 chat-bubble-animated"
+      class="min-w-0 max-w-[95%] p-0 rounded-2xl shadow-xl shadow-[var(--theme-shadow-light)] text-base leading-relaxed chat-bubble-animated"
       :class="[
         message.role === 'user'
           ? 'bubble-user text-theme-text-primary shadow-lg shadow-[var(--theme-primary)]/25'
@@ -58,8 +56,7 @@
       ]"
     >
       <div
-        ref="contentRef"
-        :class="['mes_text flex items-center chat-bubble-content', message.role === 'user' ? 'user-bubble' : '']"
+        :class="['mes_text chat-bubble-content', message.role === 'user' ? 'user-bubble' : '']"
         v-html="renderedContent"
       ></div>
     </div>
@@ -198,7 +195,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { computed, ref } from 'vue'
 import { useChatStore } from '@/stores/chat'
 import { useI18n } from '@/composables/useI18n'
 import type { Message } from '@/types'
@@ -236,52 +233,6 @@ const chatStore = useChatStore()
 const { t } = useI18n()
 
 const isVisible = ref(true) // 默认直接可见，避免折叠时出现空白
-const messageRef = ref<HTMLElement | null>(null)
-const bubbleRef = ref<HTMLElement | null>(null)
-const contentRef = ref<HTMLElement | null>(null)
-let animationFrameId: number | null = null
-
-function animateBubbleHeight(previousHeight?: number) {
-  if (props.message.role !== 'assistant' || !props.isLastMessage) return
-  const bubble = bubbleRef.value
-  if (!bubble) return
-
-  const startHeight = previousHeight ?? bubble.offsetHeight
-  bubble.style.height = `${startHeight}px`
-  bubble.style.overflow = 'hidden'
-
-  if (animationFrameId) {
-    cancelAnimationFrame(animationFrameId)
-  }
-
-  animationFrameId = requestAnimationFrame(() => {
-    const nextHeight = bubble.scrollHeight
-    if (Math.abs(nextHeight - startHeight) < 2) {
-      bubble.style.height = ''
-      bubble.style.overflow = ''
-      return
-    }
-
-    bubble.style.height = `${nextHeight}px`
-    window.setTimeout(() => {
-      if (bubbleRef.value === bubble) {
-        bubble.style.height = ''
-        bubble.style.overflow = ''
-        requestAnimationFrame(() => {
-          if (bubbleRef.value === bubble) {
-            bubble.scrollHeight
-          }
-        })
-      }
-    }, 220)
-  })
-}
-
-onUnmounted(() => {
-  if (animationFrameId) {
-    cancelAnimationFrame(animationFrameId)
-  }
-})
 
 const renderResult = computed(() => {
   let content = props.message.content
@@ -326,30 +277,11 @@ const shouldShowBubble = computed(() => {
   return true
 })
 
-watch(
-  () => renderedContent.value,
-  async (_, __, onCleanup) => {
-    if (props.message.role !== 'assistant' || !props.isLastMessage || !props.isStreaming) return
-    const bubble = bubbleRef.value
-    if (!bubble) return
-
-    const startHeight = bubble.offsetHeight
-    await nextTick()
-    animateBubbleHeight(startHeight)
-
-    onCleanup(() => {
-      if (animationFrameId) {
-        cancelAnimationFrame(animationFrameId)
-      }
-    })
-  }
-)
 </script>
 
 <style scoped>
 .chat-bubble-animated {
   animation: chat-bubble-enter 220ms ease-out both;
-  will-change: transform, opacity, height;
 }
 
 .chat-bubble-reply {
@@ -357,7 +289,6 @@ watch(
 }
 
 .chat-bubble-streaming {
-  transition: height 220ms ease-out, box-shadow 200ms ease, transform 200ms ease;
   min-height: 2.5rem;
 }
 
@@ -367,6 +298,17 @@ watch(
 
 .chat-bubble-content {
   min-height: 2.5rem;
+  overflow-wrap: anywhere;
+}
+
+.chat-bubble-content :deep(table) {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.chat-bubble-content :deep(pre) {
+  white-space: pre-wrap;
 }
 
 @keyframes chat-bubble-enter {
@@ -383,11 +325,9 @@ watch(
 @keyframes chat-stream-content {
   from {
     opacity: 0.72;
-    transform: translateY(2px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
   }
 }
 
