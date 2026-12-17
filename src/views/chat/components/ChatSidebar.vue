@@ -6,11 +6,6 @@
   >
     <div class="border-b border-theme-border bg-gradient-to-r from-[var(--theme-gradient-start)]/10 to-[var(--theme-gradient-end)]/10 flex-shrink-0" style="padding-top: var(--safe-area-inset-top);">
       <div class="px-2 sm:px-4 h-14 flex items-center justify-between">
-        <button type="button" aria-label="关于" class="p-2 rounded-xl text-theme-text-secondary" @click="$emit('openAbout')">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
-            <circle cx="12" cy="12" r="9"/><path stroke-linecap="round" d="M12 11v5m0-9v.2"/>
-          </svg>
-        </button>
         <div class="flex items-center gap-1 sm:gap-2">
           <LanguageSelector />
           <button type="button" @click="handleToggleColorMode" class="p-2 rounded-xl hover:bg-[var(--theme-primary)]/10 transition-all text-theme-text-accent">
@@ -22,6 +17,12 @@
             <svg class="dark:hidden w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/>
             </svg>
+          </button>
+        </div>
+        <div class="flex items-center gap-1">
+          <button type="button" aria-label="关于 ROLE PLAY" class="flex h-11 items-center gap-1.5" @click="$emit('openAbout')">
+            <img src="/pwa-192x192.png" alt="" class="w-7 h-7 rounded-lg" />
+            <span class="gradient-text text-sm font-bold whitespace-nowrap">ROLE PLAY</span>
           </button>
           <button @click="$emit('update:modelValue', false)" class="hidden lg:flex p-1.5 sm:p-2 text-theme-text-secondary hover:bg-[var(--theme-primary)]/10 rounded-full transition-all" :title="t('sidebar.collapse')">
             <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -56,6 +57,8 @@
             </div>
           </div>
           <div class="flex items-center gap-1">
+            <a v-if="standalone" :href="importUrl" target="_blank" rel="noopener noreferrer"
+              class="flex min-h-11 items-center px-2 text-xs font-medium text-theme-text-accent">{{ t('sidebar.import') }}</a>
             <button type="button" class="min-h-11 px-1 text-xs font-medium text-theme-text-accent" :aria-expanded="pasteOpen" @click="pasteOpen = !pasteOpen">粘贴</button>
             <button
               @click="$emit('openCreateCharacter')"
@@ -79,20 +82,13 @@
           </div>
         </div>
         
-        <div class="mb-3 flex items-center gap-2 px-1 text-xs text-theme-text-secondary">
+        <div v-if="!standalone" class="mb-3 flex items-center gap-2 px-1 text-xs text-theme-text-secondary">
           <label for="character-card-file" class="shrink-0 cursor-pointer">
             {{ t('sidebar.import') }}角色卡<br>JSON / PNG
           </label>
           <input id="character-card-file" type="file" :multiple="!singleFilePicker"
             class="block min-w-0 flex-1 file:mr-2 file:min-h-11 file:rounded-lg file:border-0 file:px-3 file:bg-[var(--theme-primary)] file:text-white"
             @change="handleImportUserCharacter" />
-        </div>
-        <div v-if="singleFilePicker && (standalone || browserImport)" class="mb-3 px-1 text-xs text-theme-text-secondary">
-          <template v-if="standalone">
-            <a :href="importUrl" target="_blank" rel="noopener noreferrer" class="block py-2 text-sm font-medium text-theme-text-accent">在浏览器中导入 ↗</a>
-            <p>若仍在桌面版打开，请长按复制链接，用小米浏览器普通标签页打开。</p>
-          </template>
-          <p v-else>在上方选择角色卡，导入后返回桌面版。请使用同一浏览器的普通标签页。</p>
         </div>
         <div v-if="pasteOpen" class="mb-2 px-2 text-xs text-theme-text-secondary">
           <textarea v-model="cardText" aria-label="角色卡 JSON" placeholder="长按粘贴角色卡 JSON" rows="4" class="w-full p-2 rounded-xl chat-input-field text-base"></textarea>
@@ -327,7 +323,7 @@
 
 <script setup lang="ts">
 import { watch, ref, onMounted, onUnmounted, computed } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { useChatStore } from '@/stores/chat'
 import { useUserStore } from '@/stores/user'
 import { offlineState, prepareOffline, checking, checkResult } from '@/offline'
@@ -353,8 +349,6 @@ const props = defineProps<{
 }>()
 
 const router = useRouter()
-const route = useRoute()
-const browserImport = computed(() => route.query.import === 'card')
 const standalone = window.matchMedia('(display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui)').matches
 const importUrl = new URL(`${import.meta.env.BASE_URL}#/chat?import=card`, location.origin).href
 
