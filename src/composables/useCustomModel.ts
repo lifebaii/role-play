@@ -1,7 +1,7 @@
 import { computed, ref, watch } from 'vue'
 import { useChatStore } from '@/stores/chat'
 import { useUserStore } from '@/stores/user'
-import { useModelConfigStore, type ModelConfig } from '@/stores/modelConfig'
+import { isUnusedPreset, useModelConfigStore, type ModelConfig } from '@/stores/modelConfig'
 import type { CustomModelConfig } from '@/types'
 
 export function useCustomModel() {
@@ -85,7 +85,7 @@ export function useCustomModel() {
 
         if (modelConfigStore.configs.length === 0) {
           const legacyConfig = chatStore.customModelConfig
-          if (legacyConfig && (legacyConfig.api_url || legacyConfig.api_key || legacyConfig.default_model)) {
+          if (legacyConfig && !isUnusedPreset(legacyConfig) && (legacyConfig.api_url || legacyConfig.api_key || legacyConfig.default_model)) {
             const migrated = modelConfigStore.addConfig({
               name: legacyConfig.default_model || legacyConfig.api_url || '默认配置',
               provider: legacyConfig.provider === 'anthropic' || legacyConfig.provider === 'kobold'

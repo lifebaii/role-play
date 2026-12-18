@@ -34,11 +34,11 @@ function generateId(): string {
 
 function getDefaultConfig(): Omit<ModelConfig, 'id'> {
   return {
-    name: '美团龙猫',
+    name: '',
     provider: 'openai',
-    api_url: 'https://api.longcat.chat/openai/v1',
+    api_url: '',
     api_key: '',
-    default_model: 'LongCat-2.0',
+    default_model: '',
     temperature: 1,
     max_tokens: 4096,
     top_p: 1,
@@ -49,9 +49,20 @@ function getDefaultConfig(): Omit<ModelConfig, 'id'> {
   }
 }
 
+export function isUnusedPreset(config: { provider?: string; api_url?: string; api_key?: string; default_model?: string }) {
+  return config.provider === 'openai' && !config.api_key &&
+    config.api_url === 'https://api.longcat.chat/openai/v1' && config.default_model === 'LongCat-2.0'
+}
+
 async function loadConfigs(): Promise<ModelConfig[]> {
   const data = await dbGet<ModelConfig[]>(STORAGE_KEY)
-  return data || []
+  // 只清空旧版未配置的预设，保留 ID、会话关联和用户自己的服务。
+  return (data || []).map(config => {
+    if (config.name === '美团龙猫' && isUnusedPreset(config) && !config.models?.length) {
+      return { ...config, name: '', api_url: '', default_model: '' }
+    }
+    return config
+  })
 }
 
 async function saveConfigs(configs: ModelConfig[]): Promise<void> {
