@@ -431,7 +431,7 @@ const zhCN: LocaleMessages = {
     enableCustomModel: '启用自定义模型',
     quickConfig: '快速粘贴配置',
     quickConfigHint: '依次填写配置名字、API 地址、API Key；第四行模型名可省略，省略时自动获取。',
-    quickConfigPlaceholder: '配置名字\nhttps://example.com/v1\nAPI Key\n模型名（可省略）',
+    quickConfigPlaceholder: '配置名字\nexample.com\nAPI Key\n模型名（可省略）',
     quickConfigInvalidLines: '需要三行或四行非空内容。',
     quickConfigInvalidUrl: '第二行必须是有效的 HTTP 或 HTTPS 地址。',
     quickConfigApplied: '配置已应用并保存在当前浏览器。',

@@ -99,6 +99,32 @@ async function* parseSSEStream(
   }
 }
 
+// 仅为根地址补版本号，网关自定义路径保持原样。
+export function normalizeOpenAIBaseUrl(value: string): string {
+  const raw = value.trim()
+  if (!raw || raw.startsWith('/')) return raw
+  const hasProtocol = /^https?:\/\//i.test(raw)
+  if (!hasProtocol && raw.includes('://')) return raw
+  const address = hasProtocol ? raw : `https://${raw}`
+  try {
+    const url = new URL(address)
+    if (url.username || url.password) return raw
+    if (!hasProtocol && !url.hostname.includes('.') && url.hostname !== 'localhost' && !url.hostname.startsWith('[')) return raw
+    if (url.pathname === '/') url.pathname = '/v1'
+    return url.href
+  } catch {
+    return raw
+  }
+}
+
+function openAIEndpoint(base: string, path: string): string {
+  const normalized = normalizeOpenAIBaseUrl(base)
+  const url = normalized.startsWith('/') ? new URL(normalized, location.origin) : new URL(normalized)
+  if (!['https:', 'http:'].includes(url.protocol)) throw new Error('API 地址格式错误')
+  url.pathname = `${url.pathname.replace(/\/+$/, '')}/${path}`
+  return url.href
+}
+
 async function* streamOpenAI(
   apiUrl: string,
   apiKey: string,
@@ -107,9 +133,7 @@ async function* streamOpenAI(
   options: LLMOptions,
   signal?: AbortSignal
 ): AsyncGenerator<string> {
-  const baseUrl = apiUrl.endsWith('/') ? apiUrl.slice(0, -1) : apiUrl
-
-  const response = await fetch(`${baseUrl}/chat/completions`, {
+  const response = await fetch(openAIEndpoint(apiUrl, 'chat/completions'), {
     method: 'POST',
     headers: buildOpenAIHeaders({ provider: 'openai', api_url: apiUrl, api_key: apiKey, default_model: model }),
     body: JSON.stringify(buildOpenAIBody(model, messages, options, true)),
@@ -281,7 +305,8 @@ export async function fetchModelList(config: CustomModelConfig): Promise<ModelIn
       headers['Authorization'] = `Bearer ${api_key}`
     }
 
-    const response = await fetch(`${baseUrl}/models`, { headers })
+    const endpoint = provider === 'kobold' ? `${baseUrl}/models` : openAIEndpoint(api_url, 'models')
+    const response = await fetch(endpoint, { headers })
 
     if (!response.ok) {
       throw new Error(`Failed to fetch models: ${response.status}`)

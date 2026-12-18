@@ -256,7 +256,8 @@
                 type="text"
                 :value="selectedConfig.api_url"
                 @input="updateSelectedConfig('api_url', ($event.target as HTMLInputElement).value)"
-                :placeholder="selectedConfig.provider === 'anthropic' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1'"
+                @blur="normalizeSelectedUrl"
+                :placeholder="selectedConfig.provider === 'anthropic' ? 'https://api.anthropic.com' : 'api.openai.com'"
                 class="w-full px-4 py-3 border border-theme-border rounded-xl chat-input-field transition-all text-base"
               />
             </div>
@@ -383,6 +384,7 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from '@/composables/useI18n'
 import { useModelConfigStore, type ModelConfig } from '@/stores/modelConfig'
+import { normalizeOpenAIBaseUrl } from '@/utils/llmClient'
 import SearchableSelect from '@/components/SearchableSelect.vue'
 
 const { t } = useI18n()
@@ -482,6 +484,13 @@ function updateSelectedConfig(field: keyof ModelConfig, value: any) {
   }
 }
 
+function normalizeSelectedUrl() {
+  const config = selectedConfig.value
+  if (config?.provider !== 'openai') return
+  const url = normalizeOpenAIBaseUrl(config.api_url)
+  if (url !== config.api_url) updateSelectedConfig('api_url', url)
+}
+
 async function applyQuickConfig(rawText = quickConfigText.value) {
   if (!localSelectedConfigId.value) return
 
@@ -494,7 +503,8 @@ async function applyQuickConfig(rawText = quickConfigText.value) {
     return
   }
 
-  const [name, apiUrl, apiKey, model = ''] = lines
+  const [name, rawUrl, apiKey, model = ''] = lines
+  const apiUrl = normalizeOpenAIBaseUrl(rawUrl)
   try {
     const parsedUrl = new URL(apiUrl)
     if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') throw new Error('invalid protocol')

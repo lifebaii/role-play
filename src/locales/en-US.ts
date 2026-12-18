@@ -431,7 +431,7 @@ const enUS: LocaleMessages = {
     enableCustomModel: 'Enable Custom Model',
     quickConfig: 'Quick paste configuration',
     quickConfigHint: 'Enter config name, API URL, and API Key. The optional fourth line is the model name; omit it to fetch models automatically.',
-    quickConfigPlaceholder: 'Config name\nhttps://example.com/v1\nAPI Key\nModel name (optional)',
+    quickConfigPlaceholder: 'Config name\nexample.com\nAPI Key\nModel name (optional)',
     quickConfigInvalidLines: 'Three or four non-empty lines are required.',
     quickConfigInvalidUrl: 'The second line must be a valid HTTP or HTTPS URL.',
     quickConfigApplied: 'Configuration applied and saved in this browser.',
