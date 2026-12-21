@@ -38,6 +38,7 @@
         @copy="$emit('copy', $event)"
         @edit="$emit('edit', $event)"
         @delete="$emit('delete', $event)"
+        @branch-from-message="$emit('branch-from-message', $event)"
         @regenerate-greeting="$emit('regenerate-greeting')"
         @regenerate-from-assistant="$emit('regenerate-from-assistant', $event)"
         @regenerate-user="$emit('regenerate-user', $event)"
@@ -171,6 +172,7 @@ const emit = defineEmits<{
   (e: 'copy', content: string): void
   (e: 'edit', data: { index: number; content: string }): void
   (e: 'delete', index: number): void
+  (e: 'branch-from-message', index: number): void
   (e: 'regenerate-greeting'): void
   (e: 'regenerate-from-assistant', index: number): void
   (e: 'regenerate-user', index: number): void

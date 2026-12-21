@@ -149,6 +149,20 @@
         </svg>
       </button>
       <button
+        v-if="message.role === 'assistant' && message.content"
+        @click.stop="$emit('branch-from-message', index)"
+        class="p-2 sm:p-1 action-icon"
+        :title="t('chat.branchFromMessage')"
+        :aria-label="t('chat.branchFromMessage')"
+      >
+        <svg class="w-4 h-4 sm:w-3.5 sm:h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <line x1="6" x2="6" y1="3" y2="15" stroke-linecap="round" stroke-width="2"/>
+          <circle cx="18" cy="6" r="3" stroke-width="2"/>
+          <circle cx="6" cy="18" r="3" stroke-width="2"/>
+          <path d="M18 9a9 9 0 0 1-9 9" stroke-linecap="round" stroke-width="2"/>
+        </svg>
+      </button>
+      <button
         @click.stop="$emit('delete', index)"
         class="p-2 sm:p-1 action-icon hover:!text-red-500"
         :title="t('common.delete')"
@@ -220,6 +234,7 @@ const emit = defineEmits<{
   (e: 'copy', content: string): void
   (e: 'edit', data: { index: number; content: string }): void
   (e: 'delete', index: number): void
+  (e: 'branch-from-message', index: number): void
   (e: 'regenerate-greeting'): void
   (e: 'regenerate-from-assistant', index: number): void
   (e: 'regenerate-user', index: number): void

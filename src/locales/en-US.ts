@@ -119,6 +119,7 @@ const enUS: LocaleMessages = {
     chatHistory: 'Chat History',
     noMessages: 'No messages',
     regenerate: 'Regenerate',
+    branchFromMessage: 'Start a new conversation from this message',
     continue: 'Continue',
     stop: 'Stop',
     retry: 'Retry',

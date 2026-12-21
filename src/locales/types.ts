@@ -117,6 +117,7 @@ export interface ChatMessages {
   chatHistory: string
   noMessages: string
   regenerate: string
+  branchFromMessage: string
   continue: string
   stop: string
   retry: string

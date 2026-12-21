@@ -298,6 +298,7 @@
           @copy="copyMessage"
           @edit="startEdit"
           @delete="deleteMessage"
+          @branch-from-message="branchFromMessage"
           @regenerate-greeting="regenerateGreeting"
           @regenerate-from-assistant="regenerateFromAssistant"
           @regenerate-user="regenerateUserMessage"
@@ -1272,6 +1273,17 @@ function sendEdit(index: number) {
   chatStore.showSuggestions = false
 
   chatStore.regenerateFrom(realIndex)
+}
+
+async function branchFromMessage(index: number) {
+  const realIndex = index + chatStore.displayOffset
+  const session = await chatStore.branchChatSessionFromMessage(realIndex)
+  if (session) {
+    showToast(t('chat.sessions.createSuccess'), 'success')
+  } else if (chatStore.error) {
+    showToast(chatStore.error, 'error')
+    chatStore.error = null
+  }
 }
 
 async function deleteMessage(index: number) {

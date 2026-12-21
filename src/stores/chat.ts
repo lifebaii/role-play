@@ -864,6 +864,31 @@ const globalDefaultModel = ref('')
     return newSession
   }
 
+  /** 以当前对话中某条已完成的回复为结尾，创建一个独立的新对话 */
+  async function branchChatSessionFromMessage(messageIndex: number): Promise<ChatSessionMeta | null> {
+    if (!currentCharacter.value || !currentSessionId.value) return null
+    if (isLoading.value) return null
+    const characterId = currentCharacter.value.id
+    const sourceMessage = messages.value[messageIndex]
+    if (!sourceMessage || sourceMessage.role !== 'assistant' || !(sourceMessage.content || '').trim()) {
+      error.value = '请选择已完成的角色回复'
+      return null
+    }
+
+    persistSessionModelBinding()
+    const history = messages.value
+      .slice(0, messageIndex + 1)
+      .map(message => JSON.parse(JSON.stringify(message)))
+    const sourceTitle = currentSession.value?.title || ''
+    const branchTitle = sourceTitle ? `${sourceTitle} (分支)` : ''
+    const binding = JSON.parse(JSON.stringify(getSessionModelBinding()))
+    const newSession = await createChatSession(characterId, history, branchTitle, binding)
+    if (currentCharacter.value?.id !== characterId) return newSession
+    await refreshSessions()
+    await switchChatSession(newSession.id)
+    return newSession
+  }
+
   /** 重命名对话 */
   async function renameChatSessionById(sessionId: string, title: string): Promise<boolean> {
     if (!currentCharacter.value) return false
@@ -1416,6 +1441,7 @@ const globalDefaultModel = ref('')
     switchChatSession,
     createNewChatSession,
     duplicateChatSessionById,
+    branchChatSessionFromMessage,
     renameChatSessionById,
     deleteChatSessionById,
     clearAllHistoryOfCharacter,

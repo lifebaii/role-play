@@ -119,6 +119,7 @@ const zhCN: LocaleMessages = {
     chatHistory: '对话历史',
     noMessages: '暂无消息',
     regenerate: '重新生成',
+    branchFromMessage: '从此消息开始新对话',
     continue: '继续',
     stop: '停止',
     retry: '重试',
