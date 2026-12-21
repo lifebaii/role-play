@@ -131,6 +131,20 @@
         </svg>
       </button>
       <button
+        v-if="message.role === 'assistant' && message.content"
+        @click.stop="$emit('branch-from-message', index)"
+        class="p-2 sm:p-1 action-icon"
+        :title="t('chat.branchFromMessage')"
+        :aria-label="t('chat.branchFromMessage')"
+      >
+        <svg class="w-4 h-4 sm:w-3.5 sm:h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <line x1="6" x2="6" y1="3" y2="15" stroke-linecap="round" stroke-width="2"/>
+          <circle cx="18" cy="6" r="3" stroke-width="2"/>
+          <circle cx="6" cy="18" r="3" stroke-width="2"/>
+          <path d="M18 9a9 9 0 0 1-9 9" stroke-linecap="round" stroke-width="2"/>
+        </svg>
+      </button>
+      <button
         @click.stop="$emit('copy', message.content)"
         class="p-2 sm:p-1 action-icon"
         :title="t('common.copy')"
@@ -146,20 +160,6 @@
       >
         <svg class="w-4 h-4 sm:w-3.5 sm:h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path>
-        </svg>
-      </button>
-      <button
-        v-if="message.role === 'assistant' && message.content"
-        @click.stop="$emit('branch-from-message', index)"
-        class="p-2 sm:p-1 action-icon"
-        :title="t('chat.branchFromMessage')"
-        :aria-label="t('chat.branchFromMessage')"
-      >
-        <svg class="w-4 h-4 sm:w-3.5 sm:h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <line x1="6" x2="6" y1="3" y2="15" stroke-linecap="round" stroke-width="2"/>
-          <circle cx="18" cy="6" r="3" stroke-width="2"/>
-          <circle cx="6" cy="18" r="3" stroke-width="2"/>
-          <path d="M18 9a9 9 0 0 1-9 9" stroke-linecap="round" stroke-width="2"/>
         </svg>
       </button>
       <button
