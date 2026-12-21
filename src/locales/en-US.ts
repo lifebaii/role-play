@@ -120,6 +120,7 @@ const enUS: LocaleMessages = {
     noMessages: 'No messages',
     regenerate: 'Regenerate',
     branchFromMessage: 'Start a new conversation from this message',
+    tapToCopyError: 'Click to copy error message',
     continue: 'Continue',
     stop: 'Stop',
     retry: 'Retry',

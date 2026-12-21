@@ -669,14 +669,14 @@
       ]"
       :role="toastType === 'error' ? 'button' : 'status'"
       :tabindex="toastType === 'error' ? 0 : undefined"
-      :aria-label="toastType === 'error' ? `${t('common.copy')}: ${toastMessage}` : undefined"
+      :aria-label="toastType === 'error' ? `${t('chat.tapToCopyError')}: ${toastMessage}` : undefined"
       @click="toastType === 'error' && copyErrorToast()"
       @keydown.enter="toastType === 'error' && copyErrorToast()"
       @keydown.space.prevent="toastType === 'error' && copyErrorToast()"
     >
       <div class="whitespace-pre-wrap break-words text-sm">{{ toastMessage }}</div>
       <div v-if="toastType === 'error'" class="mt-1 text-right text-[11px] font-medium opacity-80">
-        {{ toastCopied ? t('common.copied') : t('common.copy') }}
+        {{ toastCopied ? t('common.copied') : t('chat.tapToCopyError') }}
       </div>
     </div>
   </div>

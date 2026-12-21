@@ -120,6 +120,7 @@ const zhCN: LocaleMessages = {
     noMessages: '暂无消息',
     regenerate: '重新生成',
     branchFromMessage: '从此消息开始新对话',
+    tapToCopyError: '点击复制错误信息',
     continue: '继续',
     stop: '停止',
     retry: '重试',

@@ -118,6 +118,7 @@ export interface ChatMessages {
   noMessages: string
   regenerate: string
   branchFromMessage: string
+  tapToCopyError: string
   continue: string
   stop: string
   retry: string
