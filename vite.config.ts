@@ -119,6 +119,12 @@ export default defineConfig(({ command, mode }) => {
         '/api': {
           target: 'http://localhost:3001',
           changeOrigin: true
+        },
+        // 本地开发时由同源 Vite 服务转发到本机模型网关，避免浏览器跨域拦截
+        '/local-llm': {
+          target: 'http://127.0.0.1:3425',
+          changeOrigin: true,
+          rewrite: (path) => path.replace(/^\/local-llm/, '')
         }
       }
     },
