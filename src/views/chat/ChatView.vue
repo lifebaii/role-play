@@ -401,8 +401,9 @@
         </div>
         <div class="mb-4 sm:mb-6">
           <p class="text-theme-text-secondary text-sm sm:text-base mb-2">{{ t('error.generic') }}:</p>
-          <div class="bg-[var(--theme-danger-bg)] border border-[var(--theme-danger)]/30 rounded-xl p-3 sm:p-4 max-h-60 overflow-y-auto">
+          <div class="bg-[var(--theme-danger-bg)] border border-[var(--theme-danger)]/30 rounded-xl p-3 sm:p-4 max-h-60 overflow-y-auto cursor-pointer select-text" @click="copyErrorMessage" :title="t('common.copy')">
             <p class="text-[var(--theme-danger)] text-xs sm:text-sm whitespace-pre-wrap break-words">{{ errorMessage }}</p>
+            <p class="text-[10px] text-theme-text-secondary mt-1">{{ errorCopied ? t('common.copied') : t('common.copy') }}</p>
           </div>
         </div>
         <div class="flex justify-end">
@@ -657,12 +658,25 @@
       </div>
     </div>
 
-    <div 
-      v-if="toastMessage" 
-      class="absolute bottom-24 pointer-events-none left-1/2 -translate-x-1/2 z-[10000] px-4 py-2 rounded-lg shadow-lg transition-all duration-300 border backdrop-blur-xl"
-      :class="toastType === 'success' ? 'bg-[var(--theme-success-bg)] border-[var(--theme-success)]/50 text-[var(--theme-success)]' : 'bg-[var(--theme-danger-bg)] border-[var(--theme-danger)]/50 text-[var(--theme-danger)]'"
+    <div
+      v-if="toastMessage"
+      class="absolute bottom-24 left-1/2 -translate-x-1/2 z-[10000] max-w-[calc(100vw-1.5rem)] px-4 py-2 rounded-lg shadow-lg transition-all duration-300 border backdrop-blur-xl"
+      :class="[
+        toastType === 'success'
+          ? 'bg-[var(--theme-success-bg)] border-[var(--theme-success)]/50 text-[var(--theme-success)] pointer-events-none'
+          : 'bg-[var(--theme-danger-bg)] border-[var(--theme-danger)]/50 text-[var(--theme-danger)] pointer-events-auto cursor-pointer select-text',
+      ]"
+      :role="toastType === 'error' ? 'button' : 'status'"
+      :tabindex="toastType === 'error' ? 0 : undefined"
+      :aria-label="toastType === 'error' ? `${t('common.copy')}: ${toastMessage}` : undefined"
+      @click="toastType === 'error' && copyErrorToast()"
+      @keydown.enter="toastType === 'error' && copyErrorToast()"
+      @keydown.space.prevent="toastType === 'error' && copyErrorToast()"
     >
-      {{ toastMessage }}
+      <div class="whitespace-pre-wrap break-words text-sm">{{ toastMessage }}</div>
+      <div v-if="toastType === 'error'" class="mt-1 text-right text-[11px] font-medium opacity-80">
+        {{ toastCopied ? t('common.copied') : t('common.copy') }}
+      </div>
     </div>
   </div>
 </template>
@@ -1109,6 +1123,8 @@ const showSuggestionButton = ref(localStorage.getItem(suggestionButtonKey) !== '
 
 const toastMessage = ref('')
 const toastType = ref<'success' | 'error'>('success')
+const toastCopied = ref(false)
+let toastTimer: ReturnType<typeof setTimeout> | undefined
 
 function formatNumber(num: number): string {
   if (num >= 1000000) return `${(num / 1000000).toFixed(1)}M`
@@ -1117,11 +1133,14 @@ function formatNumber(num: number): string {
 }
 
 function showToast(message: string, type: 'success' | 'error' = 'success') {
+  if (toastTimer) clearTimeout(toastTimer)
   toastMessage.value = message
   toastType.value = type
-  setTimeout(() => {
+  toastCopied.value = false
+  toastTimer = setTimeout(() => {
     toastMessage.value = ''
-  }, 3000)
+    toastCopied.value = false
+  }, type === 'error' ? 12000 : 3000)
 }
 
 async function handleDeleteCustomModelConfig(id: string) {
@@ -1164,20 +1183,63 @@ function handleLoadMore() {
 }
 
 const chatMessagesRef = ref<InstanceType<typeof ChatMessages> | null>(null)
+const errorCopied = ref(false)
+let errorCopiedTimer: ReturnType<typeof setTimeout> | undefined
 
-function copyMessage(content: string) {
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(content)
-  } else {
-    const textarea = document.createElement('textarea')
-    textarea.value = content
-    textarea.style.position = 'fixed'
-    textarea.style.left = '-9999px'
-    document.body.appendChild(textarea)
+async function copyText(content: string): Promise<boolean> {
+  if (window.isSecureContext && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(content)
+      return true
+    } catch {
+      // 权限被拒时回退到文本域复制
+    }
+  }
+  const textarea = document.createElement('textarea')
+  textarea.value = content
+  textarea.setAttribute('readonly', '')
+  textarea.style.position = 'fixed'
+  textarea.style.left = '-9999px'
+  textarea.style.top = '0'
+  document.body.appendChild(textarea)
+  try {
+    textarea.focus()
     textarea.select()
-    document.execCommand('copy')
+    textarea.setSelectionRange(0, content.length)
+    return document.execCommand('copy')
+  } catch {
+    return false
+  } finally {
     document.body.removeChild(textarea)
   }
+}
+
+async function copyErrorToast() {
+  if (toastType.value !== 'error' || !toastMessage.value) return
+  const ok = await copyText(toastMessage.value)
+  toastCopied.value = ok
+  if (ok) {
+    if (toastTimer) clearTimeout(toastTimer)
+    toastTimer = setTimeout(() => {
+      toastMessage.value = ''
+      toastCopied.value = false
+    }, 1500)
+  }
+}
+
+async function copyErrorMessage() {
+  if (!errorMessage.value) return
+  errorCopied.value = await copyText(errorMessage.value)
+  if (errorCopied.value) {
+    if (errorCopiedTimer) clearTimeout(errorCopiedTimer)
+    errorCopiedTimer = setTimeout(() => {
+      errorCopied.value = false
+    }, 2000)
+  }
+}
+
+function copyMessage(content: string) {
+  void copyText(content)
 }
 
 function startEdit(data: { index: number; content: string }) {
