@@ -24,7 +24,7 @@
         v-for="(message, index) in messages"
         :key="message.id"
         :data-message-id="message.id"
-        v-memo="[message.content, message.id, editingIndex === index, index === messages.length - 1 && chatStore.isStreaming, chatStore.currentWaitTime]"
+        v-memo="[message.content, message.id, editingIndex === index, index === messages.length - 1 && chatStore.isStreaming, index === messages.length - 1 && chatStore.streamingContent, chatStore.currentWaitTime]"
         :message="message"
         :index="index"
         :messages="messages"
@@ -189,6 +189,21 @@ const messageList = ref<HTMLElement | null>(null)
 const turnId = ref('')
 let viewportObserver: ResizeObserver | undefined
 let scrollTimeout: ReturnType<typeof setTimeout> | null = null
+let pendingScroll: { key: string; top: number } | null = null
+let scrollEpoch = 0
+const scrollKey = computed(() => {
+  const characterId = chatStore.currentCharacter?.id
+  const sessionId = chatStore.currentSessionId
+  return characterId && sessionId ? JSON.stringify([characterId, sessionId]) : ''
+})
+
+function flushScrollPosition() {
+  if (scrollTimeout) clearTimeout(scrollTimeout)
+  scrollTimeout = null
+  if (pendingScroll) chatStore.saveScrollPosition(pendingScroll.key, pendingScroll.top)
+  pendingScroll = null
+}
+
 let hideButtonsTimeout: ReturnType<typeof setTimeout> | null = null
 let isRestoringScroll = false
 const isButtonsVisible = ref(true)
@@ -213,14 +228,20 @@ function layoutTurn(align = false) {
 
 watch(turnId, id => layoutTurn(!!id), { flush: 'post' })
 
-watch(() => [chatStore.currentCharacter?.id, chatStore.currentSessionId], () => {
+// 使旧会话的 nextTick、延时滚动和重绘失效，包括快速切回同一会话的情况。
+watch([scrollKey, () => chatStore.isLoading], ([key, loading]) => {
+  scrollEpoch++
+  flushScrollPosition()
   turnId.value = ''
+  isRestoringScroll = true
+  if (key && !loading) restoreScrollPosition()
 })
 
 // 滚动到顶部
 function scrollToTop() {
+  const epoch = scrollEpoch
   nextTick(() => {
-    if (messagesContainer.value) {
+    if (epoch === scrollEpoch && messagesContainer.value) {
       messagesContainer.value.scrollTo({
         top: 0,
         behavior: 'smooth'
@@ -231,9 +252,10 @@ function scrollToTop() {
 
 // 滚动到最底部，使用平滑滚动
 function scrollToBottom(time = 0) {
+  const epoch = scrollEpoch
   const executeScroll = () => {
     nextTick(() => {
-      if (messagesContainer.value) {
+      if (epoch === scrollEpoch && messagesContainer.value) {
         messagesContainer.value.scrollTo({
           top: messagesContainer.value.scrollHeight,
           behavior: 'smooth'
@@ -247,7 +269,8 @@ function scrollToBottom(time = 0) {
 
 // 保存滚动位置（防抖）+ 检测滚动到顶部 + 控制按钮可见性
 function handleScroll() {
-  if (!messagesContainer.value || !chatStore.currentCharacter) return
+  const key = scrollKey.value
+  if (!messagesContainer.value || !key || isRestoringScroll || chatStore.isLoading) return
 
   // 显示滚动按钮
   isButtonsVisible.value = true
@@ -273,18 +296,18 @@ function handleScroll() {
     scrollTop + clientHeight >= scrollHeight - 100 &&
     props.messages.length > 3 * chatStore.PAGE_SIZE &&
     !props.isLoadingMore &&
-    !isRestoringScroll &&
     !chatStore.isStreaming
   ) {
-    const characterId = chatStore.currentCharacter.id
+    const epoch = scrollEpoch
+    flushScrollPosition()
     chatStore.resetPagination()
-    chatStore.saveScrollPosition(characterId, 0)
+    chatStore.saveScrollPosition(key, 0)
     
     // 修复iOS设备聊天气泡空白问题：使用requestAnimationFrame和多次重绘
     // 第一次：重绘
     nextTick(() => {
       requestAnimationFrame(() => {
-        if (!messagesContainer.value) return
+        if (epoch !== scrollEpoch || !messagesContainer.value) return
         
         // 强制重绘 - iOS WebKit需要额外的布局触发
         messagesContainer.value.style.display = 'none'
@@ -294,13 +317,13 @@ function handleScroll() {
         
         // 第二次：滚动到底部
         requestAnimationFrame(() => {
-          if (messagesContainer.value) {
+          if (epoch === scrollEpoch && messagesContainer.value) {
             messagesContainer.value.scrollTop = messagesContainer.value.scrollHeight
           }
           
           // 第三次：确保滚动完成后再强制重绘
           requestAnimationFrame(() => {
-            if (messagesContainer.value) {
+            if (epoch === scrollEpoch && messagesContainer.value) {
               // 再次强制重绘以确保所有内容可见
               void messagesContainer.value.offsetHeight
             }
@@ -308,82 +331,43 @@ function handleScroll() {
         })
       })
     })
+    return
   }
 
-  if (isRestoringScroll) return
-
-  if (scrollTimeout) {
-    clearTimeout(scrollTimeout)
-  }
-
-  scrollTimeout = setTimeout(() => {
-    if (messagesContainer.value && chatStore.currentCharacter) {
-      const characterId = chatStore.currentCharacter.id
-      const scrollTop = messagesContainer.value.scrollTop
-      chatStore.saveScrollPosition(characterId, scrollTop)
-    }
-  }, 300)
+  if (scrollTimeout) clearTimeout(scrollTimeout)
+  pendingScroll = { key, top: scrollTop }
+  scrollTimeout = setTimeout(flushScrollPosition, 300)
 }
 
 // 恢复滚动位置
 function restoreScrollPosition() {
-  if (!messagesContainer.value || !chatStore.currentCharacter) return
-
-  const characterId = chatStore.currentCharacter.id
-  const savedPosition = chatStore.getScrollPosition(characterId)
-
+  const epoch = scrollEpoch
+  const key = scrollKey.value
   nextTick(() => {
-    if (messagesContainer.value) {
-      if (savedPosition !== undefined) {
-        messagesContainer.value.scrollTop = savedPosition
-      } else {
-        // 没有保存的位置
-        if (props.messages.length > 1) {
-          // 有聊天记录，滚动到底部
-          messagesContainer.value.scrollTop = messagesContainer.value.scrollHeight
-        } else {
-          // 没有聊天记录，明确滚动到顶部
-          messagesContainer.value.scrollTop = 0
-        }
-      }
-      // 保持抑制状态足够久，确保 messages.length watcher 不会随后覆盖
-      setTimeout(() => {
-        isRestoringScroll = false
-      }, 300)
-    } else {
-      isRestoringScroll = false
+    if (epoch !== scrollEpoch || key !== scrollKey.value || chatStore.isLoading) return
+    const container = messagesContainer.value
+    if (container && key) {
+      // 进入后台仍在回复的会话时，直接显示最新内容，不沿用离开前的位置。
+      container.scrollTop = chatStore.isSessionStreaming(chatStore.currentSessionId)
+        ? container.scrollHeight
+        : chatStore.getScrollPosition(key) ?? (props.messages.length > 1 ? container.scrollHeight : 0)
     }
+    isRestoringScroll = false
   })
 }
 
-// 角色切换时，立即阻止自动滚底（在消息加载之前就设标志）
-watch(() => chatStore.currentCharacter?.id, (newId, oldId) => {
-  if (newId && newId !== oldId) {
-    isRestoringScroll = true
-  }
-})
-
-// 加载状态变为 false 时恢复滚动位置（这是最可靠的时机，消息一定已加载渲染）
-watch(() => chatStore.isLoading, (loading, prevLoading) => {
-  if (!loading && chatStore.currentCharacter) {
-    restoreScrollPosition()
-  }
-})
-
 // 发送时同时追加用户消息和空的回复；恢复历史、切换会话时不置顶。
 watch(() => props.messages.length, (newLen, oldLen) => {
+  if (isRestoringScroll || chatStore.isLoading) return
   const user = props.messages[newLen - 2]
   const reply = props.messages[newLen - 1]
   if (turnId.value && user?.id !== turnId.value) turnId.value = ''
-  if (!chatStore.isLoading && !props.isLoadingMore && newLen === oldLen + 2 &&
+  if (!props.isLoadingMore && newLen === oldLen + 2 &&
       user?.role === 'user' && reply?.role === 'assistant' && !reply.content) {
     turnId.value = user.id
     return
   }
   if (newLen > oldLen) {
-    // 正在恢复滚动位置时不自动滚底（避免与 restoreScrollPosition 竞争）
-    if (isRestoringScroll) return
-
     // 加载更多历史消息时不自动滚底（由 handleLoadMore 负责保持位置）
     if (props.isLoadingMore) return
 
@@ -399,7 +383,7 @@ watch(() => props.messages.length, (newLen, oldLen) => {
 
 // 监听 streamingContent 变化，流式输出时保持在底部
 watch(() => chatStore.streamingContent, () => {
-  if (turnId.value) return
+  if (turnId.value || isRestoringScroll) return
   if (chatStore.isStreaming && messagesContainer.value) {
     const { scrollTop, scrollHeight, clientHeight } = messagesContainer.value
     // 如果已经接近底部，就自动滚动到底部
@@ -411,11 +395,12 @@ watch(() => chatStore.streamingContent, () => {
 
 // 监听 isStreaming 变化，流式输出结束时强制重绘确保内容完整显示
 watch(() => chatStore.isStreaming, (isStreaming, wasStreaming) => {
-  if (turnId.value) return
+  if (turnId.value || isRestoringScroll) return
   if (!isStreaming && wasStreaming && messagesContainer.value) {
+    const epoch = scrollEpoch
     requestAnimationFrame(() => {
       const container = messagesContainer.value
-      if (!container) return
+      if (epoch !== scrollEpoch || !container) return
       
       // 强制触发重绘
       container.style.display = 'none'
@@ -425,7 +410,7 @@ watch(() => chatStore.isStreaming, (isStreaming, wasStreaming) => {
       // 只有当用户已经在底部附近时才滚动到底部
       // 这样当自动触发建议回复时，如果用户正在查看历史消息，不会被强制滚动
       requestAnimationFrame(() => {
-        if (messagesContainer.value) {
+        if (epoch === scrollEpoch && messagesContainer.value) {
           const { scrollTop, scrollHeight, clientHeight } = messagesContainer.value
           if (scrollTop + clientHeight >= scrollHeight - 50) {
             messagesContainer.value.scrollTo({
@@ -478,9 +463,8 @@ onUnmounted(() => {
   if (messagesContainer.value) {
     messagesContainer.value.removeEventListener('scroll', handleScroll)
   }
-  if (scrollTimeout) {
-    clearTimeout(scrollTimeout)
-  }
+  scrollEpoch++
+  flushScrollPosition()
   if (hideButtonsTimeout) {
     clearTimeout(hideButtonsTimeout)
   }
@@ -489,9 +473,10 @@ onUnmounted(() => {
 // 加载更多消息后保持滚动位置（避免跳动）
 function preserveScrollOnLoadMore() {
   if (!messagesContainer.value) return
+  const epoch = scrollEpoch
   const previousScrollHeight = messagesContainer.value.scrollHeight
   nextTick(() => {
-    if (messagesContainer.value) {
+    if (epoch === scrollEpoch && messagesContainer.value) {
       const newScrollHeight = messagesContainer.value.scrollHeight
       messagesContainer.value.scrollTop = newScrollHeight - previousScrollHeight
     }

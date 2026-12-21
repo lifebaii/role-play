@@ -29,6 +29,8 @@ import { getLocalFriends, isLocalFriend, getLocalFriend, pinFriendToTop } from '
 import { modelsApi, v1Api, chatSyncApi } from '@/api'
 import { generateId } from '@/utils/uuid'
 import { config } from '@/utils/config'
+import { i18n } from '@/locales'
+import { sessionKey, suggestionButtonKey, useSessionSuggestions, type ReplyTarget } from './sessionSuggestions'
 
 function useCustomModelConfig(): CustomModelConfig {
   try {
@@ -78,25 +80,12 @@ function flattenCharacter(character: any): Character {
 interface StreamContext {
   characterId: string
   sessionId: string
-  characterName: string
-  characterAvatar?: string
   messages: Message[]
   streamingContent: string
   abortController: AbortController
   startTime: number
   timerInterval: ReturnType<typeof setInterval> | null
   currentWaitTime: string
-}
-
-interface CharacterSuggestionsState {
-  suggestions: string[]
-  showSuggestions: boolean
-  isGeneratingSuggestions: boolean
-  lastSuggestionsMessagesSnapshot: string
-}
-
-interface SuggestionsState {
-  [characterId: string]: CharacterSuggestionsState
 }
 
 export const useChatStore = defineStore('chat', () => {
@@ -190,8 +179,6 @@ export const useChatStore = defineStore('chat', () => {
   const error = ref<string | null>(null)
   const streamingContent = ref('')
   const wasManuallyStopped = ref(false)
-  // 只记录当前会话正常完成的回复，切换角色、加载历史和取消不会触发。
-  const completedReplyId = ref('')
   const currentWaitTime = ref('0.0')
   const userStore = useUserStore()
   const userName = computed(() => userStore.effectiveUserName)
@@ -230,17 +217,57 @@ const globalDefaultModel = ref('')
     console.error('Failed to load custom model config:', e)
   }
 
-  const backgroundStreams = ref<Map<string, StreamContext>>(new Map())
-  const characterSuggestionsState = ref<SuggestionsState>({})
+  const backgroundStreams = shallowRef(new Map<string, StreamContext>())
+  const currentKey = computed(() => sessionKey(currentCharacter.value?.id || '', currentSessionId.value))
+  const suggestionTasks = useSessionSuggestions(currentKey)
+  const { suggestions, showSuggestions, isGeneratingSuggestions, lastSuggestionsMessagesSnapshot,
+    suggestionsWaitTime, cancelSuggestions } = suggestionTasks
+  const unread = ref(new Map<string, string>())
+  const unreadStorageKey = 'role_play_unread_sessions'
+  try {
+    unread.value = new Map(JSON.parse(localStorage.getItem(unreadStorageKey) || '[]'))
+  } catch { /* 旧版或不可用的本地标记不影响对话 */ }
 
-  // 当前激活的建议状态
-  const suggestions = ref<string[]>([])
-  const showSuggestions = ref(false)
-  const isGeneratingSuggestions = ref(false)
-  const lastSuggestionsMessagesSnapshot = ref('')
-  const suggestionsWaitTime = ref('0.0')
-  let suggestionsStartTime = 0
-  let suggestionsTimerInterval: ReturnType<typeof setInterval> | null = null
+  function setUnread(characterId: string, sessionId: string, value: boolean) {
+    const key = sessionKey(characterId, sessionId)
+    if (value) unread.value.set(key, characterId)
+    else if (!unread.value.delete(key)) return
+    try { localStorage.setItem(unreadStorageKey, JSON.stringify([...unread.value])) } catch { /* 保留内存状态 */ }
+  }
+  function hasUnreadSession(id: string) {
+    return unread.value.has(sessionKey(currentCharacter.value?.id || '', id))
+  }
+  function hasUnreadCharacter(id: string) {
+    return [...unread.value.values()].includes(id)
+  }
+  function isSessionStreaming(id: string) {
+    return backgroundStreams.value.has(sessionKey(currentCharacter.value?.id || '', id))
+  }
+  function isCurrent(ctx: StreamContext) {
+    return currentCharacter.value?.id === ctx.characterId && currentSessionId.value === ctx.sessionId
+  }
+  function discardSession(characterId: string, id: string) {
+    const key = sessionKey(characterId, id)
+    const ctx = backgroundStreams.value.get(key)
+    if (ctx) {
+      ctx.abortController.abort()
+      stopTimerFor(ctx)
+      const next = new Map(backgroundStreams.value)
+      next.delete(key)
+      backgroundStreams.value = next
+    }
+    suggestionTasks.discard(key)
+    setUnread(characterId, id, false)
+  }
+  function discardCharacter(characterId: string) {
+    for (const ctx of backgroundStreams.value.values()) {
+      if (ctx.characterId === characterId) discardSession(characterId, ctx.sessionId)
+    }
+    suggestionTasks.discardAll(characterId)
+    for (const [key, owner] of unread.value) {
+      if (owner === characterId) setUnread(characterId, JSON.parse(key)[1], false)
+    }
+  }
   
   // 滚动位置存储（从 localStorage 加载）
   const scrollPositions = ref<Map<string, number>>(new Map())
@@ -260,14 +287,7 @@ const globalDefaultModel = ref('')
     console.error('Failed to load scroll positions from localStorage:', e)
   }
   
-  // 建议请求的取消控制器
-  let suggestionsAbortController: AbortController | null = null
-  let currentGeneratingCharacterId: string | null = null
-
-  const isStreaming = computed(() => {
-    if (!currentCharacter.value) return false
-    return backgroundStreams.value.has(currentCharacter.value.id)
-  })
+  const isStreaming = computed(() => backgroundStreams.value.has(currentKey.value))
 
   const currentSession = computed<ChatSessionMeta | null>(() => {
     return sessions.value.find(s => s.id === currentSessionId.value) || null
@@ -302,7 +322,7 @@ const globalDefaultModel = ref('')
   async function persistMessages(characterId: string, list: Message[], sessionId?: string): Promise<void> {
     const targetSession = sessionId || currentSessionId.value
     await saveChatHistory(characterId, list as any, targetSession)
-    if (targetSession) {
+    if (targetSession && currentCharacter.value?.id === characterId) {
       const existing = sessions.value.find(s => s.id === targetSession)
       const firstUser = list.find(m => m.role === 'user' && (m.content || '').trim())
       const derivedTitle = firstUser ? (firstUser.content || '').replace(/\s+/g, ' ').trim().slice(0, 30) : ''
@@ -329,6 +349,7 @@ const globalDefaultModel = ref('')
 
   async function loadSessionsForCharacter(characterId: string): Promise<void> {
     const list = await getChatSessions(characterId)
+    if (currentCharacter.value?.id !== characterId) return
     sessions.value = list
     const active = getActiveChatSessionId(characterId)
     const resolved = list.some(s => s.id === active) ? active : (list[0]?.id || '')
@@ -337,12 +358,28 @@ const globalDefaultModel = ref('')
   }
 
   async function reloadMessagesFromSession(characterId: string): Promise<void> {
+    if (currentCharacter.value?.id !== characterId) return
+    const sessionId = currentSessionId.value
+    const key = sessionKey(characterId, sessionId)
+    streamingContent.value = ''
+    currentWaitTime.value = '0.0'
+    const running = backgroundStreams.value.get(key)
+    if (running) {
+      messages.value = [...running.messages]
+      streamingContent.value = running.streamingContent
+      currentWaitTime.value = running.currentWaitTime
+      resetPagination()
+      setUnread(characterId, sessionId, false)
+      return
+    }
     if (!currentSessionId.value) {
       messages.value = makeGreetingMessage()
       resetPagination()
       return
     }
-    const detail = await getChatSession(characterId, currentSessionId.value)
+    const detail = await getChatSession(characterId, sessionId)
+    if (currentKey.value !== key) return
+    setUnread(characterId, sessionId, false)
     messages.value = normalizeHistory(detail?.messages || [])
     if (messages.value.length === 0) {
       messages.value = makeGreetingMessage()
@@ -355,8 +392,10 @@ const globalDefaultModel = ref('')
   }
 
   async function refreshSessions(): Promise<void> {
-    if (!currentCharacter.value?.id) return
-    sessions.value = await getChatSessions(currentCharacter.value.id)
+    const id = currentCharacter.value?.id
+    if (!id) return
+    const list = await getChatSessions(id)
+    if (currentCharacter.value?.id === id) sessions.value = list
   }
 
   const hasMessages = computed(() => messages.value.length > 0)
@@ -477,84 +516,29 @@ const globalDefaultModel = ref('')
     currentCharacter.value = character
   }
 
-  // 保存当前角色的建议状态
-  function saveCurrentSuggestionsState() {
-    if (!currentCharacter.value) return
-    const charId = currentCharacter.value.role_play?.id || currentCharacter.value.id
-    if (!charId) return
-    characterSuggestionsState.value[charId] = {
-      suggestions: [...suggestions.value],
-      showSuggestions: showSuggestions.value,
-      isGeneratingSuggestions: isGeneratingSuggestions.value,
-      lastSuggestionsMessagesSnapshot: lastSuggestionsMessagesSnapshot.value
+  function captureTarget(): ReplyTarget {
+    return {
+      character: currentCharacter.value!, sessionId: currentSessionId.value,
+      custom: useCustomModel.value && customModelConfig.value ? { ...customModelConfig.value } : null,
+      builtin: selectedModel.value || globalDefaultModel.value,
     }
   }
 
-  // 恢复角色的建议状态
-  function restoreSuggestionsState(characterId: string) {
-    const savedState = characterSuggestionsState.value[characterId]
-    if (savedState) {
-      suggestions.value = [...savedState.suggestions]
-      showSuggestions.value = savedState.showSuggestions
-      // 恢复时不应该显示正在加载状态
-      isGeneratingSuggestions.value = false
-      lastSuggestionsMessagesSnapshot.value = savedState.lastSuggestionsMessagesSnapshot
-    } else {
-      // 没有保存的状态，重置为默认
-      suggestions.value = []
-      showSuggestions.value = false
-      isGeneratingSuggestions.value = false
-      lastSuggestionsMessagesSnapshot.value = ''
-    }
-  }
-
-  // 取消建议请求
-  function cancelSuggestions() {
-    if (suggestionsAbortController) {
-      suggestionsAbortController.abort()
-      suggestionsAbortController = null
-    }
-    // 清除当前正在生成的角色ID
-    if (currentGeneratingCharacterId) {
-      // 保存该角色的状态，清除正在生成标志
-      const savedState = characterSuggestionsState.value[currentGeneratingCharacterId]
-      if (savedState) {
-        characterSuggestionsState.value[currentGeneratingCharacterId] = {
-          ...savedState,
-          isGeneratingSuggestions: false
-        }
+  async function generateSuggestions(force = false, target = captureTarget(), history = messages.value) {
+    if (!target.character || !target.sessionId || localStorage.getItem(suggestionButtonKey) === 'false') return
+    const key = sessionKey(target.character.id, target.sessionId)
+    if (backgroundStreams.value.has(key)) return
+    try {
+      if (!target.custom && userStore.isAnonymous) throw new Error(i18n.global.t('chat.loginFirstForBuiltinModel'))
+      if (!target.custom && !target.builtin) throw new Error(i18n.global.t('chat.selectModelFirst'))
+      if (target.custom && (!target.custom.api_key || !target.custom.api_url || !target.custom.default_model)) {
+        throw new Error(i18n.global.t('chat.completeCustomModelConfig'))
       }
-      currentGeneratingCharacterId = null
+      const filtered = history.filter(m => m.role !== 'system').map(({ role, content }) => ({ role, content }))
+      await suggestionTasks.generate(target, history, () => buildLocalContext(filtered, '', target.character), force)
+    } catch (err: any) {
+      if (key === currentKey.value) error.value = err.message || '建议生成失败'
     }
-    isGeneratingSuggestions.value = false
-    showSuggestions.value = false
-    stopSuggestionsTimer()
-  }
-
-  // 开始建议计时器
-  function startSuggestionsTimer() {
-    if (suggestionsTimerInterval) clearInterval(suggestionsTimerInterval)
-    suggestionsStartTime = Date.now()
-    suggestionsWaitTime.value = '0.0'
-    suggestionsTimerInterval = setInterval(() => {
-      const now = Date.now()
-      suggestionsWaitTime.value = ((now - suggestionsStartTime) / 1000).toFixed(1)
-    }, 100)
-  }
-
-  // 停止建议计时器
-  function stopSuggestionsTimer() {
-    if (suggestionsTimerInterval) {
-      clearInterval(suggestionsTimerInterval)
-      suggestionsTimerInterval = null
-    }
-    suggestionsWaitTime.value = '0.0'
-  }
-
-  // 设置建议的取消控制器（供外部使用）
-  function setSuggestionsAbortController(controller: AbortController, characterId: string) {
-    suggestionsAbortController = controller
-    currentGeneratingCharacterId = characterId
   }
 
   // 保存滚动位置
@@ -602,29 +586,15 @@ const globalDefaultModel = ref('')
   }
 
   let syncRafId: number | null = null
-  let syncPendingId: string | null = null
-
-  function syncStreamToView(characterId: string) {
-    if (!currentCharacter.value || currentCharacter.value.id !== characterId) return
-
-    syncPendingId = characterId
-
-    if (syncRafId !== null) return
-
+  function syncStreamToView(ctx: StreamContext) {
+    if (!isCurrent(ctx) || syncRafId !== null) return
     syncRafId = requestAnimationFrame(() => {
       syncRafId = null
-      const cid = syncPendingId
-      syncPendingId = null
-      if (!cid) return
-
-      const ctx = backgroundStreams.value.get(cid)
-      if (ctx) {
-        messages.value = [...ctx.messages]
-        streamingContent.value = ctx.streamingContent
-        currentWaitTime.value = ctx.currentWaitTime
-      } else {
-        streamingContent.value = ''
-        currentWaitTime.value = '0.0'
+      const active = backgroundStreams.value.get(currentKey.value)
+      if (active) {
+        messages.value = [...active.messages]
+        streamingContent.value = active.streamingContent
+        currentWaitTime.value = active.currentWaitTime
       }
     })
   }
@@ -636,7 +606,7 @@ const globalDefaultModel = ref('')
     ctx.timerInterval = setInterval(() => {
       const now = Date.now()
       ctx.currentWaitTime = ((now - ctx.startTime) / 1000).toFixed(1)
-      if (currentCharacter.value?.id === ctx.characterId) {
+      if (isCurrent(ctx)) {
         currentWaitTime.value = ctx.currentWaitTime
       }
     }, 100)
@@ -713,14 +683,14 @@ const globalDefaultModel = ref('')
     userCharacters.value = userCharacters.value.filter(c => c.id !== charId)
   }
 
-  async function buildLocalContext(history: { role: string; content: string }[], userMessage: string) {
+  async function buildLocalContext(history: { role: string; content: string }[], userMessage: string, character = currentCharacter.value!) {
     const userDataStore = useUserDataStore()
     if (!userDataStore.isLoaded) {
       await userDataStore.load()
     }
     
     return buildContext({
-      character: currentCharacter.value!,
+      character,
       history,
       userMessage,
       userName: userName.value,
@@ -771,14 +741,9 @@ const globalDefaultModel = ref('')
   }
 
   async function selectCharacter(character: Character) {
+    if (isLoading.value) return
     const flatCharacter = flattenCharacter(character)
     const characterId = flatCharacter.role_play?.id || flatCharacter.id
-    
-    // 1. 取消当前正在生成的建议请求
-    cancelSuggestions()
-    
-    // 2. 保存当前角色的建议状态
-    saveCurrentSuggestionsState()
     
     isLoading.value = true
     error.value = null
@@ -787,11 +752,6 @@ const globalDefaultModel = ref('')
     streamingContent.value = ''
     currentWaitTime.value = '0.0'
     
-    // 3. 恢复新角色的建议状态
-    if (characterId) {
-      restoreSuggestionsState(characterId)
-    }
-
     try {
       let fullCharacter: Character | null = null
       
@@ -815,28 +775,13 @@ const globalDefaultModel = ref('')
 
     setLastCharacterId(currentCharacter.value.id)
 
-    const activeStream = backgroundStreams.value.get(currentCharacter.value.id)
-    if (activeStream) {
-      // 后台仍在生成：恢复该会话的会话列表与当前会话 ID，但不覆盖流式消息
-      await loadSessionsForCharacter(currentCharacter.value.id)
-      if (activeStream.sessionId && sessions.value.some(item => item.id === activeStream.sessionId)) {
-        currentSessionId.value = activeStream.sessionId
-        setActiveChatSessionId(currentCharacter.value.id, activeStream.sessionId)
-      }
+    try {
+      await loadSessionsForCharacter(characterId)
+      await reloadMessagesFromSession(characterId)
       applySessionModelBinding(currentSessionId.value)
-      messages.value = [...activeStream.messages]
-      streamingContent.value = activeStream.streamingContent
-      currentWaitTime.value = activeStream.currentWaitTime
-      resetPagination()
-    } else {
-      streamingContent.value = ''
-      currentWaitTime.value = '0.0'
-
-      await loadSessionsForCharacter(currentCharacter.value.id)
-      await reloadMessagesFromSession(currentCharacter.value.id)
-      applySessionModelBinding(currentSessionId.value)
+    } finally {
+      isLoading.value = false
     }
-    isLoading.value = false
   }
 
   /** 切换对话（会话） */
@@ -845,10 +790,7 @@ const globalDefaultModel = ref('')
     const characterId = currentCharacter.value.id
     if (!sessionId || sessionId === currentSessionId.value) return true
 
-    if (backgroundStreams.value.has(characterId)) {
-      error.value = '当前对话正在生成回复，请先停止生成再切换对话'
-      return false
-    }
+    if (isLoading.value) return false
 
     const exists = sessions.value.some(s => s.id === sessionId)
     if (!exists) {
@@ -859,9 +801,9 @@ const globalDefaultModel = ref('')
     // 切换前把当前对话的模型设置写回它自己
     persistSessionModelBinding()
 
+    isLoading.value = true
     currentSessionId.value = sessionId
     setActiveChatSessionId(characterId, sessionId)
-    isLoading.value = true
     try {
       await reloadMessagesFromSession(characterId)
       // 应用目标对话自己的模型设置，互不影响
@@ -876,10 +818,7 @@ const globalDefaultModel = ref('')
   async function createNewChatSession(title = ''): Promise<ChatSessionMeta | null> {
     if (!currentCharacter.value) return null
     const characterId = currentCharacter.value.id
-    if (backgroundStreams.value.has(characterId)) {
-      error.value = '当前对话正在生成回复，请先停止生成再新建对话'
-      return null
-    }
+    if (isLoading.value) return null
 
     const greeting = (currentCharacter.value.first_mes)
       ? [{
@@ -898,14 +837,9 @@ const globalDefaultModel = ref('')
       title,
       JSON.parse(JSON.stringify(getSessionModelBinding()))
     )
-    await loadSessionsForCharacter(characterId)
-    currentSessionId.value = session.id
-    setActiveChatSessionId(characterId, session.id)
-    await reloadMessagesFromSession(characterId)
-    // 新对话沿用创建时的模型设置，并确保已落库
-    applySessionModelBinding(session.id)
-    persistSessionModelBinding(session.id)
-    cancelSuggestions()
+    if (currentCharacter.value?.id !== characterId) return session
+    await refreshSessions()
+    await switchChatSession(session.id)
     return session
   }
 
@@ -916,7 +850,7 @@ const globalDefaultModel = ref('')
     const sourceId = sessionId || currentSessionId.value
     if (!sourceId) return null
 
-    if (backgroundStreams.value.has(characterId)) {
+    if (isSessionStreaming(sourceId)) {
       error.value = '当前对话正在生成回复，请先停止生成再复制对话'
       return null
     }
@@ -924,12 +858,9 @@ const globalDefaultModel = ref('')
     persistSessionModelBinding()
     const newSession = await duplicateChatSession(characterId, sourceId, title)
     if (!newSession) return null
-    await loadSessionsForCharacter(characterId)
-    currentSessionId.value = newSession.id
-    setActiveChatSessionId(characterId, newSession.id)
-    await reloadMessagesFromSession(characterId)
-    applySessionModelBinding(newSession.id)
-    cancelSuggestions()
+    if (currentCharacter.value?.id !== characterId) return newSession
+    await refreshSessions()
+    await switchChatSession(newSession.id)
     return newSession
   }
 
@@ -947,32 +878,30 @@ const globalDefaultModel = ref('')
   async function deleteChatSessionById(sessionId: string): Promise<boolean> {
     if (!currentCharacter.value) return false
     const characterId = currentCharacter.value.id
-    if (backgroundStreams.value.has(characterId)) {
+    if (isSessionStreaming(sessionId)) {
       error.value = '当前对话正在生成回复，请先停止生成再删除对话'
       return false
     }
 
     const wasActive = currentSessionId.value === sessionId
     const remaining = await deleteChatSession(characterId, sessionId)
-    if (remaining.length === 0) {
-      await resetChatSessions(
-        characterId,
-        makeGreetingMessage() as any,
-        JSON.parse(JSON.stringify(getSessionModelBinding()))
-      )
-      await loadSessionsForCharacter(characterId)
-    } else if (wasActive) {
-      await loadSessionsForCharacter(characterId)
-      if (sessions.value.length > 0) {
-        currentSessionId.value = sessions.value[0].id
-        setActiveChatSessionId(characterId, currentSessionId.value)
-      }
-    } else {
-      sessions.value = [...remaining].sort((a, b) => b.updatedAt - a.updatedAt)
+    discardSession(characterId, sessionId)
+    if (currentCharacter.value?.id !== characterId) return true
+    if (!wasActive) {
+      sessions.value = sessions.value.filter(s => s.id !== sessionId)
+      return true
     }
-    await reloadMessagesFromSession(characterId)
-    if (wasActive) applySessionModelBinding(currentSessionId.value)
-    cancelSuggestions()
+    isLoading.value = true
+    try {
+      if (!remaining.length) {
+        await resetChatSessions(characterId, makeGreetingMessage() as any, JSON.parse(JSON.stringify(getSessionModelBinding())))
+      }
+      await loadSessionsForCharacter(characterId)
+      await reloadMessagesFromSession(characterId)
+      applySessionModelBinding(currentSessionId.value)
+    } finally {
+      isLoading.value = false
+    }
     return true
   }
   
@@ -1012,212 +941,86 @@ const globalDefaultModel = ref('')
   }
 
   async function executeStream(
-    characterId: string,
-    characterName: string,
-    characterAvatar: string | undefined,
+    target: ReplyTarget,
     userMessageContent: string,
     historyForApi: { role: string; content: string }[],
     existingMessages: Message[],
-    sessionId?: string
+    initialSave?: Promise<void>
   ) {
-    if (backgroundStreams.value.has(characterId)) return
-
+    const { character, sessionId, custom, builtin } = target
+    const characterId = character.id
+    const key = sessionKey(characterId, sessionId)
+    if (!sessionId || backgroundStreams.value.has(key)) return
     const ctx: StreamContext = {
-      characterId,
-      sessionId: sessionId || currentSessionId.value,
-      characterName,
-      characterAvatar,
-      messages: [...existingMessages],
-      streamingContent: '',
-      abortController: new AbortController(),
-      startTime: Date.now(),
-      timerInterval: null,
-      currentWaitTime: '0.0'
+      characterId, sessionId, messages: [...existingMessages], streamingContent: '',
+      abortController: new AbortController(), startTime: Date.now(), timerInterval: null, currentWaitTime: '0.0'
     }
-
-    // 生成开始时快照本对话的模型设置，避免生成过程中被改动影响
-    const streamUseCustomModel = useCustomModel.value
-    const streamCustomConfig = customModelConfig.value
-      ? JSON.parse(JSON.stringify(customModelConfig.value))
-      : null
-    const streamBuiltinModel = selectedModel.value || globalDefaultModel.value
-
-    backgroundStreams.value = new Map(backgroundStreams.value).set(characterId, ctx)
-    if (currentCharacter.value?.id === characterId && ctx.sessionId === currentSessionId.value) {
-      cancelSuggestions()
-      suggestions.value = []
-      lastSuggestionsMessagesSnapshot.value = ''
-    }
+    const { signal } = ctx.abortController
+    const ownsTask = () => backgroundStreams.value.get(key) === ctx
+    backgroundStreams.value = new Map(backgroundStreams.value).set(key, ctx)
+    suggestionTasks.discard(key)
     startTimerFor(ctx)
-    syncStreamToView(characterId)
-
+    let completed = false
     try {
-      let currentContent = ''
-
-      const contextResult = await buildLocalContext(historyForApi, userMessageContent)
-
-      if (streamUseCustomModel && streamCustomConfig) {
-        const asyncIterator = streamChat(
-          streamCustomConfig,
-          contextResult.messages,
-          { temperature: contextResult.temperature },
-          ctx.abortController.signal
-        )
-
-        for await (const chunk of asyncIterator) {
-          if (chunk) {
-            currentContent += chunk
-            ctx.streamingContent = currentContent
-            const lastIdx = ctx.messages.length - 1
-            if (lastIdx >= 0) {
-              ctx.messages = [
-                ...ctx.messages.slice(0, lastIdx),
-                { ...ctx.messages[lastIdx], content: currentContent }
-              ]
-            }
-            syncStreamToView(characterId)
-          }
-        }
-      } else {
-        if (userStore.isAnonymous) {
-          error.value = '匿名用户只能使用自定义模型，请先配置您的 API Key'
-          ctx.messages = ctx.messages.slice(0, -1)
-          syncStreamToView(characterId)
-          stopTimerFor(ctx)
-          const newMap = new Map(backgroundStreams.value)
-          newMap.delete(characterId)
-          backgroundStreams.value = newMap
-          return
-        }
-        
-        const modelToUse = streamBuiltinModel
-
-        const asyncIterator = v1Api.chatCompletions(
-          {
-            messages: contextResult.messages.map((m: any) => ({
-              role: m.role,
-              content: m.content,
-              name: m.name
-            })),
-            temperature: contextResult.temperature,
-            model: modelToUse,
-            stream: true,
-            mode: 'chat'
-          },
-          ctx.abortController.signal
-        )
-
-        for await (const chunk of asyncIterator) {
-          if (chunk) {
-            currentContent += chunk
-            ctx.streamingContent = currentContent
-            const lastIdx = ctx.messages.length - 1
-            if (lastIdx >= 0) {
-              ctx.messages = [
-                ...ctx.messages.slice(0, lastIdx),
-                { ...ctx.messages[lastIdx], content: currentContent }
-              ]
-            }
-            syncStreamToView(characterId)
-          }
-        }
+      // 先注册任务、固定会话和模型，再等待用户消息落盘，避免快速切换串话。
+      await initialSave
+      if (signal.aborted) return
+      const context = await buildLocalContext(historyForApi, userMessageContent, character)
+      if (signal.aborted) return
+      if (!custom && userStore.isAnonymous) throw new Error('匿名用户只能使用自定义模型，请先配置您的 API Key')
+      const chunks = custom
+        ? streamChat(custom, context.messages, { temperature: context.temperature }, signal)
+        : v1Api.chatCompletions({
+            messages: context.messages.map(({ role, content, name }) => ({ role, content, name })),
+            temperature: context.temperature, model: builtin, stream: true, mode: 'chat'
+          }, signal)
+      const last = ctx.messages.length - 1
+      for await (const chunk of chunks) {
+        if (signal.aborted || !ownsTask()) break
+        if (!chunk) continue
+        ctx.streamingContent += chunk
+        ctx.messages[last] = { ...ctx.messages[last], content: ctx.streamingContent }
+        syncStreamToView(ctx)
       }
-
-      const msgIndex = ctx.messages.length - 1
-      if (msgIndex !== -1) {
-        ctx.messages = [
-          ...ctx.messages.slice(0, msgIndex),
-          { ...ctx.messages[msgIndex], content: currentContent }
-        ]
-      }
-
-      if (!currentContent) {
-        ctx.messages = ctx.messages.slice(0, -1)
-        syncStreamToView(characterId)
-        return
-      }
-
-      const messagesToSave = ctx.messages.filter(m => {
-        if (m.role === 'system') return false
-        const content = m.content || ''
-        if (content.includes('[测试内容]') || content.includes('STA2N')) return false
-        return true
-      })
-      await persistMessages(characterId, messagesToSave as any, ctx.sessionId)
-
-      syncStreamToView(characterId)
-      if (!ctx.abortController.signal.aborted && currentContent.trim() && !currentContent.trimStart().startsWith('[Error:') &&
-          currentCharacter.value?.id === characterId && ctx.sessionId === currentSessionId.value) {
-        completedReplyId.value = ctx.messages[msgIndex].id
-      }
+      completed = !!ctx.streamingContent.trim() && !ctx.streamingContent.trimStart().startsWith('[Error:')
     } catch (e: any) {
-      if (e.name === 'AbortError' || e.message === 'The operation was aborted.') {
-        if (!ctx.streamingContent) {
-          ctx.messages = ctx.messages.slice(0, -1)
-        } else {
-          const msgIndex = ctx.messages.length - 1
-          if (msgIndex !== -1) {
-            ctx.messages = [
-              ...ctx.messages.slice(0, msgIndex),
-              { ...ctx.messages[msgIndex], content: ctx.streamingContent }
-            ]
-          }
-          const messagesToSave = ctx.messages.filter(m => {
-            if (m.role === 'system') return false
-            const content = m.content || ''
-            if (content.includes('[测试内容]') || content.includes('STA2N')) return false
-            return true
-          })
-          await persistMessages(characterId, messagesToSave as any, ctx.sessionId)
-        }
-        syncStreamToView(characterId)
-      } else {
-        if (!ctx.streamingContent) {
-          ctx.messages = ctx.messages.slice(0, -1)
-        } else {
-          const msgIndex = ctx.messages.length - 1
-          if (msgIndex !== -1) {
-            ctx.messages = [
-              ...ctx.messages.slice(0, msgIndex),
-              { ...ctx.messages[msgIndex], content: ctx.streamingContent }
-            ]
-          }
-          const messagesToSave = ctx.messages.filter(m => {
-            if (m.role === 'system') return false
-            const content = m.content || ''
-            if (content.includes('[测试内容]') || content.includes('STA2N')) return false
-            return true
-          })
-          await persistMessages(characterId, messagesToSave as any, ctx.sessionId)
-        }
-        
-        if (currentCharacter.value?.id === characterId) {
-          error.value = e.message
-        }
-        
-        syncStreamToView(characterId)
-      }
+      if (ownsTask() && !signal.aborted && isCurrent(ctx)) error.value = e.message
     } finally {
       stopTimerFor(ctx)
-      if (currentCharacter.value?.id === characterId) {
-        messages.value = [...ctx.messages]
-        streamingContent.value = ''
-        currentWaitTime.value = '0.0'
+      if (ownsTask()) {
+        if (!ctx.streamingContent) ctx.messages.pop()
+        else {
+          const saved = ctx.messages.filter(m => m.role !== 'system' && !m.content?.includes('[测试内容]') && !m.content?.includes('STA2N'))
+          try {
+            await persistMessages(characterId, saved, sessionId)
+          } catch (e) {
+            completed = false
+            if (isCurrent(ctx)) error.value = '保存回复失败'
+            console.error('Failed to save reply', e)
+          }
+        }
       }
-      const newMap = new Map(backgroundStreams.value)
-      newMap.delete(characterId)
-      backgroundStreams.value = newMap
-      // 定时取消停止标记，这样 watcher 有足够时间检测到这个状态
-      setTimeout(() => {
-        wasManuallyStopped.value = false
-      }, 1000)
+      if (ownsTask()) {
+        const next = new Map(backgroundStreams.value)
+        next.delete(key)
+        backgroundStreams.value = next
+        if (isCurrent(ctx)) {
+          messages.value = [...ctx.messages]
+          streamingContent.value = ''
+          currentWaitTime.value = '0.0'
+        }
+        if (completed && !signal.aborted) {
+          if (!isCurrent(ctx)) setUnread(characterId, sessionId, true)
+          void generateSuggestions(true, target, ctx.messages)
+        }
+      }
     }
   }
 
   async function sendMessage(content: string): Promise<boolean> {
     if (!currentCharacter.value) return false
     const characterId = currentCharacter.value.id
-    if (backgroundStreams.value.has(characterId)) return false
+    if (!currentSessionId.value || isLoading.value || isStreaming.value) return false
     
     // 提前验证配置
     if (userStore.isAnonymous && !useCustomModel.value) {
@@ -1267,7 +1070,7 @@ const globalDefaultModel = ref('')
       if (!msgContent.trim()) return false
       return !msgContent.includes('[测试内容]') && !msgContent.includes('STA2N')
     })
-    await persistMessages(characterId, messagesToSave as any, currentSessionId.value)
+    const initialSave = persistMessages(characterId, messagesToSave, currentSessionId.value)
 
     let historyForApi = messages.value
       .slice(0, -2)
@@ -1292,20 +1095,13 @@ const globalDefaultModel = ref('')
     }
 
     // 异步执行流式响应，不等待
-    executeStream(
-      characterId,
-      currentCharacter.value.name,
-      currentCharacter.value.avatar,
-      content,
-      historyForApi,
-      allMessages,
-      currentSessionId.value
-    ).catch(console.error)
-    
+    void executeStream(captureTarget(), content, historyForApi, allMessages, initialSave).catch(console.error)
     return true
   }
 
   function deleteMessage(index: number) {
+    if (isStreaming.value) return
+    suggestionTasks.discard(currentKey.value)
     if (index < 0 || index >= messages.value.length) return
 
     const newMessages = [...messages.value]
@@ -1325,6 +1121,8 @@ const globalDefaultModel = ref('')
   }
 
   function editMessage(index: number, newContent: string) {
+    if (isStreaming.value) return
+    suggestionTasks.discard(currentKey.value)
     if (index < 0 || index >= messages.value.length) return
 
     const newMessages = [...messages.value]
@@ -1346,7 +1144,7 @@ const globalDefaultModel = ref('')
   async function regenerateFrom(userMessageIndex: number): Promise<boolean> {
     if (!currentCharacter.value) return false
     const characterId = currentCharacter.value.id
-    if (backgroundStreams.value.has(characterId)) return false
+    if (!currentSessionId.value || isLoading.value || isStreaming.value) return false
     if (userMessageIndex < 0 || userMessageIndex >= messages.value.length) return false
     if (messages.value[userMessageIndex].role !== 'user') return false
 
@@ -1406,54 +1204,35 @@ const globalDefaultModel = ref('')
 
     error.value = null
 
-    await executeStream(
-      characterId,
-      currentCharacter.value.name,
-      currentCharacter.value.avatar,
-      userMessage.content,
-      historyForApi,
-      newMessages,
-      currentSessionId.value
-    )
+    await executeStream(captureTarget(), userMessage.content, historyForApi, newMessages)
     return true
   }
 
-  function abortStream(characterId?: string) {
-    const targetId = characterId || currentCharacter.value?.id
-    if (!targetId) return
-
-    const ctx = backgroundStreams.value.get(targetId)
-    if (ctx) {
-      wasManuallyStopped.value = true
-      ctx.abortController.abort()
-    }
-
-    if (currentCharacter.value?.id === targetId) {
-      error.value = '已终止'
-    }
+  function abortStream() {
+    const ctx = backgroundStreams.value.get(currentKey.value)
+    if (!ctx) return
+    ctx.abortController.abort()
+    error.value = '已终止'
   }
 
   function isCharacterStreaming(characterId: string): boolean {
-    return backgroundStreams.value.has(characterId)
+    return [...backgroundStreams.value.values()].some(ctx => ctx.characterId === characterId)
   }
 
   async function clearHistory() {
     if (!currentCharacter.value) return
 
     const characterId = currentCharacter.value.id
-    if (backgroundStreams.value.has(characterId)) {
-      abortStream(characterId)
-    }
-
+    discardSession(characterId, currentSessionId.value)
+    streamingContent.value = ''
+    currentWaitTime.value = '0.0'
     messages.value = makeGreetingMessage()
     await persistMessages(characterId, messages.value, currentSessionId.value)
     resetPagination()
   }
 
   async function clearCharacterHistory(characterId: string) {
-    if (backgroundStreams.value.has(characterId)) {
-      abortStream(characterId)
-    }
+    discardCharacter(characterId)
     // 删除角色时会连同该角色的所有对话一起清理
     await clearAllChatSessions(characterId)
 
@@ -1469,7 +1248,8 @@ const globalDefaultModel = ref('')
   async function clearAllHistoryOfCharacter(): Promise<void> {
     if (!currentCharacter.value) return
     const characterId = currentCharacter.value.id
-    if (backgroundStreams.value.has(characterId)) abortStream(characterId)
+    if (isCharacterStreaming(characterId)) throw new Error('该角色仍有对话正在生成回复，请先停止生成')
+    discardCharacter(characterId)
     const binding = JSON.parse(JSON.stringify(getSessionModelBinding()))
     await resetChatSessions(characterId, makeGreetingMessage() as any, binding)
     await loadSessionsForCharacter(characterId)
@@ -1502,7 +1282,10 @@ const globalDefaultModel = ref('')
 
   async function importChat(file: File) {
     if (!currentCharacter.value) return
+    const key = currentKey.value
     const content = await file.text()
+    if (key !== currentKey.value || isStreaming.value) throw new Error('请在原对话停止生成后再导入')
+    suggestionTasks.discard(key)
     const count = await importChatHistory(currentCharacter.value.id, content, currentSessionId.value)
     await reloadMessagesFromSession(currentCharacter.value.id)
     await refreshSessions()
@@ -1637,7 +1420,6 @@ const globalDefaultModel = ref('')
     deleteChatSessionById,
     clearAllHistoryOfCharacter,
     wasManuallyStopped,
-    completedReplyId,
     // 分页相关
     PAGE_SIZE,
     displayOffset,
@@ -1677,12 +1459,13 @@ const globalDefaultModel = ref('')
     isGeneratingSuggestions,
     lastSuggestionsMessagesSnapshot,
     suggestionsWaitTime,
-    saveCurrentSuggestionsState,
-    restoreSuggestionsState,
     cancelSuggestions,
-    setSuggestionsAbortController,
-    startSuggestionsTimer,
-    stopSuggestionsTimer,
+    generateSuggestions,
+    cancelAllSuggestions: () => suggestionTasks.discardAll(),
+    hasPendingSuggestions: suggestionTasks.pending,
+    isSessionStreaming,
+    hasUnreadSession,
+    hasUnreadCharacter,
     saveScrollPosition,
     getScrollPosition,
     clearScrollPosition,

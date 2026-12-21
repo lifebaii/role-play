@@ -124,6 +124,11 @@
                     class="shadow-lg"
                   />
                   <span
+                    v-if="chatStore.hasUnreadCharacter(character.role_play?.id || character.id)"
+                    class="absolute -top-1 -right-1 h-3.5 w-3.5 rounded-full border-2 border-[var(--theme-card-bg)] bg-red-500"
+                    title="有未读回复"
+                  ><span class="sr-only">有未读回复</span></span>
+                  <span
                       v-if="chatStore.isCharacterStreaming(character.role_play?.id || character.id)"
                       class="absolute -bottom-1 -right-1 w-4 h-4 bg-gradient-to-r from-[var(--theme-success-light)] to-[var(--theme-success)] rounded-full border-2 border-[var(--theme-card-bg)] animate-ping"
                     ></span>
@@ -171,8 +176,7 @@
             </span>
             <button
               type="button"
-              class="flex items-center gap-1 rounded-lg px-1.5 py-1 text-[11px] font-medium text-theme-text-accent transition-colors hover:bg-[var(--theme-primary)]/10 disabled:opacity-50"
-              :disabled="chatStore.isStreaming"
+              class="flex items-center gap-1 rounded-lg px-1.5 py-1 text-[11px] font-medium text-theme-text-accent transition-colors hover:bg-[var(--theme-primary)]/10"
               :title="t('chat.sessions.newSession')"
               @click="$emit('newChatSession')"
             >
@@ -201,12 +205,17 @@
                   {{ session.title || t('chat.sessions.untitled') }}
                 </div>
                 <div class="truncate text-[10px] text-theme-text-secondary">
+                  <span v-if="chatStore.isSessionStreaming(session.id)" class="mr-1 font-medium text-theme-text-accent">{{ t('chat.replying') }}</span>
                   {{ t('chat.sessions.messagesCount', { count: session.messageCount || 0 }) }}
                 </div>
               </div>
+              <span v-if="chatStore.hasUnreadSession(session.id)" class="h-2 w-2 shrink-0 rounded-full bg-red-500" title="有未读回复">
+                <span class="sr-only">有未读回复</span>
+              </span>
               <button
                 type="button"
-                class="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-md text-theme-text-secondary opacity-0 transition-all hover:bg-[var(--theme-secondary)]/10 hover:text-[var(--theme-secondary)] group-hover:opacity-100"
+                class="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-md text-theme-text-secondary opacity-0 transition-all hover:bg-[var(--theme-secondary)]/10 hover:text-[var(--theme-secondary)] group-hover:opacity-100 disabled:cursor-not-allowed group-hover:disabled:opacity-40"
+                :disabled="chatStore.isSessionStreaming(session.id)"
                 :title="t('chat.sessions.duplicate')"
                 @click.stop="$emit('duplicateChatSession', session.id)"
               >

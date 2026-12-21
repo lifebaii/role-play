@@ -676,11 +676,11 @@ import { useUserStore } from '@/stores/user'
 import { useUserDataStore } from '@/stores/userData'
 import { loadTheme } from '@/utils/theme'
 import { characterGet } from '@/utils/db'
-import { chat as llmChat } from '@/utils/llmClient'
+import { suggestionButtonKey } from '@/stores/sessionSuggestions'
 import type { Character } from '@/types'
 import type { CompiledRegexScript } from '@/composables/useChat'
 import { compileRegexScripts } from '@/utils/regexUtils'
-import { userApi, v1Api } from '@/api'
+import { userApi } from '@/api'
 
 import ChatSidebar from './components/ChatSidebar.vue'
 import ChatMessages from './components/ChatMessages.vue'
@@ -818,7 +818,7 @@ watch(sidebarOpen, open => {
 const restoringChat = ref(!chatStore.currentCharacter)
 const updateDismissed = ref(false)
 function requestUpdate() {
-  if (chatStore.isStreaming || chatStore.backgroundStreams.size || chatStore.isGeneratingSuggestions ||
+  if (chatStore.backgroundStreams.size || chatStore.hasPendingSuggestions ||
       editingIndex.value >= 0 || document.querySelector<HTMLInputElement>('.chat-input-area input')?.value) {
     updateDismissed.value = true
     window.alert('还有未发送的内容、编辑或生成任务。请先处理，再从角色列表底部更新。')
@@ -1104,7 +1104,6 @@ const messages = computed(() => chatStore.displayedMessages)
 
 const editingIndex = ref(-1)
   const editContent = ref('')
-const suggestionButtonKey = 'role_play_show_suggestion_button'
 const showSuggestionButton = ref(localStorage.getItem(suggestionButtonKey) !== 'false')
   const isLoadingMore = ref(false)
 
@@ -1137,21 +1136,12 @@ async function handleDeleteCustomModelConfig(id: string) {
 
 function toggleSuggestionButton() {
   showSuggestionButton.value = !showSuggestionButton.value
-  if (!showSuggestionButton.value) chatStore.cancelSuggestions()
+  if (!showSuggestionButton.value) chatStore.cancelAllSuggestions()
   localStorage.setItem(suggestionButtonKey, String(showSuggestionButton.value))
 }
 
-watch(() => chatStore.completedReplyId, id => {
-  const last = chatStore.messages[chatStore.messages.length - 1]
-  if (!showSuggestionButton.value || chatStore.isStreaming || chatStore.isLoading ||
-      !id || last?.id !== id || last.role !== 'assistant') return
-  void fetchSuggestions({ autoShow: true, force: true })
-}, { flush: 'post' })
-
 watch(() => chatStore.currentSessionId, () => {
-  chatStore.cancelSuggestions()
-  chatStore.suggestions = []
-  chatStore.lastSuggestionsMessagesSnapshot = ''
+  cancelEdit()
 })
 
 function handleLoadMore() {
@@ -1426,200 +1416,9 @@ async function handleImportChat(event: Event) {
   ;(event.target as HTMLInputElement).value = ''
 }
 
-async function fetchSuggestions(options: { autoShow?: boolean, force?: boolean } = {}) {
+function fetchSuggestions(options: { autoShow?: boolean, force?: boolean } = {}) {
   if (!showSuggestionButton.value || chatStore.isStreaming) return
-  // 如果正在生成，则取消之前的请求
-  if (chatStore.isGeneratingSuggestions) {
-    chatStore.cancelSuggestions()
-  }
-  
-  // 检查自定义模型配置
-  if (chatStore.useCustomModel) {
-    const config = chatStore.customModelConfig
-    if (!config?.api_url || !config?.api_key || !config?.default_model) {
-      showToast(t('chat.completeCustomModelConfig'), 'error')
-      return
-    }
-  }
-  
-  const { autoShow = true, force = false } = options
-  
-  // 获取当前角色ID
-  const currentCharacterId = chatStore.currentCharacter?.role_play?.id || chatStore.currentCharacter?.id
-  if (!currentCharacterId) {
-    return
-  }
-  
-  const sessionId = chatStore.currentSessionId
-  const currentMessagesSnapshot = JSON.stringify(chatStore.messages.slice(-6))
-  if (!force && chatStore.suggestions.length > 0 && chatStore.lastSuggestionsMessagesSnapshot === currentMessagesSnapshot) {
-    if (autoShow) {
-      chatStore.showSuggestions = true
-    }
-    return
-  }
-  
-  chatStore.isGeneratingSuggestions = true
-  chatStore.startSuggestionsTimer()
-  if (autoShow) {
-    chatStore.showSuggestions = false
-  }
-  
-  // 创建新的AbortController
-  const abortController = new AbortController()
-  chatStore.setSuggestionsAbortController(abortController, currentCharacterId)
-  
-  try {
-    // 在前端构建上下文（不添加用户新消息）
-    // 截取最新的 n 条消息
-    let filteredHistory = chatStore.messages.filter(m => m.role !== 'system').map(m => ({ role: m.role, content: m.content }))
-    let historyTruncated = false
-    let truncatedCount = 0
-    if (config.suggestionsMaxHistory > 0 && filteredHistory.length > config.suggestionsMaxHistory) {
-      truncatedCount = filteredHistory.length - config.suggestionsMaxHistory
-      filteredHistory = filteredHistory.slice(-config.suggestionsMaxHistory)
-      historyTruncated = true
-    }
-    
-    // 如果历史记录被截取，添加系统提示
-    if (historyTruncated) {
-      filteredHistory.unshift({
-        role: 'system',
-        content: t('chat.historyTruncatedForSuggestions', { truncatedCount, maxHistory: config.suggestionsMaxHistory })
-      })
-    }
-    
-    const contextResult = await chatStore.buildLocalContext(
-      filteredHistory,
-      ''
-    )
-    if (abortController.signal.aborted) return
-    
-    const context = contextResult.messages
-    
-    // 添加建议生成提示
-    const prompt = t('chat.generateSuggestionsPrompt')
-    context.push({ role: 'user', content: prompt })
-    
-    let response: string
-    
-    // 如果使用自定义模型，前端直接调用模型API
-    if (chatStore.useCustomModel && chatStore.customModelConfig) {
-      response = await llmChat(
-        chatStore.customModelConfig,
-        context as any,
-        { temperature: 1.0 },
-        abortController.signal
-      )
-    } else {
-      // 使用内置模型调用 API（共用相同的上下文）
-      if (userStore.isAnonymous) {
-        showToast(t('chat.loginFirstForBuiltinModel'), 'error')
-        return
-      }
-      
-      let modelToUse = chatStore.selectedModel
-      if (!modelToUse) {
-        modelToUse = chatStore.globalDefaultModel
-      }
-      
-      if (!modelToUse) {
-        showToast(t('chat.selectModelFirst'), 'error')
-        return
-      }
-      
-      // 使用相同的上下文调用内置模型 API
-      response = await v1Api.chatCompletion({
-        messages: context.map(m => ({
-          role: m.role,
-          content: m.content,
-          name: m.name
-        })),
-        temperature: 1.0,
-        model: modelToUse,
-        mode: 'suggestions'
-      }, abortController.signal)
-    }
-    
-    // 检查请求是否已被取消，或角色是否已切换
-    if (abortController.signal.aborted) {
-      return
-    }
-    
-    // 检查角色是否还是原来的角色
-    const currentId = chatStore.currentCharacter?.role_play?.id || chatStore.currentCharacter?.id
-    if (currentId !== currentCharacterId || chatStore.currentSessionId !== sessionId ||
-        JSON.stringify(chatStore.messages.slice(-6)) !== currentMessagesSnapshot) {
-      return
-    }
-    
-    let content = response
-    content = content.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim()
-    
-    const match = content.match(/\[(.*)\]/s)
-    if (match) {
-      content = match[0]
-    }
-    
-    // 替换中文引号和逗号为英文引号和逗号，确保 JSON 能正常解析
-    const originalContent = content
-    content = content.replace(/[；]/g, ';')
-    
-    if (isDev) {
-      console.log('[建议回复解析] 替换前内容:', originalContent)
-      console.log('[建议回复解析] 替换后内容:', content)
-    }
-    
-    let parsedSuggestions: string[] = []
-    try {
-      const parsed = content.split(';')
-      if (Array.isArray(parsed)) {
-        parsedSuggestions = parsed.slice(0, 5)
-      }
-      if (isDev) {
-        console.log('[建议回复解析] 解析成功:', parsedSuggestions)
-      }
-    } catch (e) {
-      if (isDev) {
-        console.error('[建议回复解析] JSON 解析失败，使用备用解析方案:', e)
-      }
-      const lines = content.split('\n').filter(line => line.trim())
-      parsedSuggestions = lines.slice(0, 5).map(line => line.replace(/^[\d\.\-\*]+\s*/, '').trim()).filter(s => s)
-      if (isDev) {
-        console.log('[建议回复解析] 备用解析结果:', parsedSuggestions)
-      }
-    }
-    
-    // 再次检查角色是否还是原来的角色
-    const finalCharacterId = chatStore.currentCharacter?.role_play?.id || chatStore.currentCharacter?.id
-    if (finalCharacterId !== currentCharacterId) {
-      return
-    }
-    
-    chatStore.suggestions = parsedSuggestions
-    if (autoShow) {
-      chatStore.showSuggestions = parsedSuggestions.length > 0
-    }
-    chatStore.lastSuggestionsMessagesSnapshot = currentMessagesSnapshot
-  } catch (error: any) {
-    if (abortController.signal.aborted || error.name === 'AbortError') {
-      return
-    }
-    
-    console.error('Failed to fetch suggestions:', error)
-    if (error.message?.includes('额度不足')) {
-      setTimeout(() => {
-        showToast(error.message, 'error')
-      }, 100)
-    }
-  } finally {
-    // 检查角色是否还是原来的角色，只有在角色未切换时才更新状态
-    const finalCharacterId = chatStore.currentCharacter?.role_play?.id || chatStore.currentCharacter?.id
-    if (!abortController.signal.aborted && finalCharacterId === currentCharacterId && chatStore.currentSessionId === sessionId) {
-      chatStore.isGeneratingSuggestions = false
-      chatStore.stopSuggestionsTimer()
-    }
-  }
+  return chatStore.generateSuggestions(!!options.force)
 }
 
 function handleToggleSuggestions() {
@@ -1898,7 +1697,6 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
-  chatStore.cancelSuggestions()
   window.removeEventListener('storage', handleImportStorage)
   window.removeEventListener('pageshow', refreshImportedCards)
   document.removeEventListener('visibilitychange', refreshImportedCards)

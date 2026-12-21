@@ -42,7 +42,7 @@
         <button
           type="button"
           class="flex flex-1 items-center justify-center gap-2 rounded-xl border border-theme-border px-3 py-2.5 text-sm font-semibold text-theme-text-primary transition-all hover:bg-[var(--theme-card-hover)] disabled:opacity-50"
-          :disabled="busy || !currentSessionId"
+          :disabled="busy || !currentSessionId || chatStore.isSessionStreaming(currentSessionId)"
           @click="$emit('duplicate', currentSessionId)"
         >
           <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -77,6 +77,9 @@
                   <span class="truncate text-sm font-semibold text-theme-text-primary sm:text-base">
                     {{ session.title || t('chat.sessions.untitled') }}
                   </span>
+                  <span v-if="chatStore.hasUnreadSession(session.id)" class="h-2 w-2 shrink-0 rounded-full bg-red-500" title="有未读回复">
+                    <span class="sr-only">有未读回复</span>
+                  </span>
                   <span
                     v-if="session.id === currentSessionId"
                     class="flex-shrink-0 rounded-full bg-[var(--theme-primary)] px-2 py-0.5 text-[10px] font-semibold text-white"
@@ -88,6 +91,7 @@
                   {{ session.preview || t('chat.sessions.noPreview') }}
                 </p>
                 <p class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-theme-text-secondary">
+                  <span v-if="chatStore.isSessionStreaming(session.id)" class="font-medium text-theme-text-accent">{{ t('chat.replying') }}</span>
                   <span>{{ t('chat.sessions.messagesCount', { count: session.messageCount || 0 }) }}</span>
                   <span>{{ t('chat.sessions.updatedAt', { time: formatTime(session.updatedAt) }) }}</span>
                   <span
@@ -108,7 +112,7 @@
                   type="button"
                   class="flex h-8 w-8 items-center justify-center rounded-lg text-theme-text-secondary transition-colors hover:bg-[var(--theme-primary)]/10 hover:text-[var(--theme-primary)] disabled:opacity-40"
                   :title="t('chat.sessions.duplicate')"
-                  :disabled="busy"
+                  :disabled="busy || chatStore.isSessionStreaming(session.id)"
                   @click="$emit('duplicate', session.id)"
                 >
                   <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -130,7 +134,7 @@
                   type="button"
                   class="flex h-8 w-8 items-center justify-center rounded-lg text-theme-text-secondary transition-colors hover:bg-[var(--theme-danger-bg)] hover:text-[var(--theme-danger)] disabled:opacity-40"
                   :title="t('chat.sessions.delete')"
-                  :disabled="busy"
+                  :disabled="busy || chatStore.isSessionStreaming(session.id)"
                   @click="$emit('remove', session.id)"
                 >
                   <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -147,7 +151,7 @@
         <button
           type="button"
           class="text-xs font-medium text-[var(--theme-danger)] transition-opacity hover:opacity-80 disabled:opacity-40 sm:text-sm"
-          :disabled="busy"
+          :disabled="busy || sessions.some(session => chatStore.isSessionStreaming(session.id))"
           @click="$emit('clearAll')"
         >
           {{ t('chat.sessions.clearAll') }}
@@ -167,6 +171,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from '@/composables/useI18n'
+import { useChatStore } from '@/stores/chat'
 import type { ChatSessionMeta } from '@/utils/db'
 
 const props = defineProps<{
@@ -188,6 +193,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const chatStore = useChatStore()
 
 const sortedSessions = computed(() =>
   [...props.sessions].sort((a, b) => b.updatedAt - a.updatedAt)
