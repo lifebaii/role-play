@@ -661,6 +661,7 @@
 
     <div
       v-if="toastMessage"
+      ref="toastRef"
       class="absolute bottom-24 left-1/2 -translate-x-1/2 z-[10000] max-w-[calc(100vw-1.5rem)] px-4 py-2 rounded-lg shadow-lg transition-all duration-300 border backdrop-blur-xl"
       :class="[
         toastType === 'success'
@@ -1125,6 +1126,7 @@ const showSuggestionButton = ref(localStorage.getItem(suggestionButtonKey) !== '
 const toastMessage = ref('')
 const toastType = ref<'success' | 'error'>('success')
 const toastCopied = ref(false)
+const toastRef = ref<HTMLElement | null>(null)
 let toastTimer: ReturnType<typeof setTimeout> | undefined
 
 function formatNumber(num: number): string {
@@ -1133,15 +1135,31 @@ function formatNumber(num: number): string {
   return String(num)
 }
 
-function showToast(message: string, type: 'success' | 'error' = 'success') {
+function dismissToast() {
   if (toastTimer) clearTimeout(toastTimer)
+  toastTimer = undefined
+  toastMessage.value = ''
+  toastCopied.value = false
+}
+
+function showToast(message: string, type: 'success' | 'error' = 'success') {
+  dismissToast()
   toastMessage.value = message
   toastType.value = type
-  toastCopied.value = false
-  toastTimer = setTimeout(() => {
-    toastMessage.value = ''
-    toastCopied.value = false
-  }, type === 'error' ? 12000 : 3000)
+  // 错误提示保持显示，点击其他位置或按 Esc 关闭；成功提示仍自动消失
+  if (type === 'success') {
+    toastTimer = setTimeout(dismissToast, 3000)
+  }
+}
+
+function handleToastOutsidePointer(event: PointerEvent) {
+  if (!toastMessage.value || toastType.value !== 'error') return
+  if (toastRef.value && event.target instanceof Node && toastRef.value.contains(event.target)) return
+  dismissToast()
+}
+
+function handleToastEscape(event: KeyboardEvent) {
+  if (event.key === 'Escape' && toastMessage.value) dismissToast()
 }
 
 async function handleDeleteCustomModelConfig(id: string) {
@@ -1217,15 +1235,7 @@ async function copyText(content: string): Promise<boolean> {
 
 async function copyErrorToast() {
   if (toastType.value !== 'error' || !toastMessage.value) return
-  const ok = await copyText(toastMessage.value)
-  toastCopied.value = ok
-  if (ok) {
-    if (toastTimer) clearTimeout(toastTimer)
-    toastTimer = setTimeout(() => {
-      toastMessage.value = ''
-      toastCopied.value = false
-    }, 1500)
-  }
+  toastCopied.value = await copyText(toastMessage.value)
 }
 
 async function copyErrorMessage() {
@@ -1712,6 +1722,8 @@ onMounted(async () => {
   window.addEventListener('storage', handleImportStorage)
   window.addEventListener('pageshow', refreshImportedCards)
   document.addEventListener('visibilitychange', refreshImportedCards)
+  document.addEventListener('pointerdown', handleToastOutsidePointer, true)
+  document.addEventListener('keydown', handleToastEscape)
   const urlParams = new URLSearchParams(window.location.search)
   const tokenFromUrl = urlParams.get('token')
   const isNewFromUrl = urlParams.get('is_new') === 'true'
@@ -1774,6 +1786,9 @@ onUnmounted(() => {
   window.removeEventListener('storage', handleImportStorage)
   window.removeEventListener('pageshow', refreshImportedCards)
   document.removeEventListener('visibilitychange', refreshImportedCards)
+  document.removeEventListener('pointerdown', handleToastOutsidePointer, true)
+  document.removeEventListener('keydown', handleToastEscape)
+  dismissToast()
   showMenuDropdown.value = false
   backgroundLoadVersion++
   if (currentCharacterBgObjectUrl) URL.revokeObjectURL(currentCharacterBgObjectUrl)
