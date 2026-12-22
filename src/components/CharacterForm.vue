@@ -470,7 +470,7 @@
                     <span class="font-medium text-theme-text-primary truncate">{{ element.name || element.scriptName || t('common.default') }}</span>
                   </div>
                   <div class="text-xs text-theme-text-secondary font-mono bg-[var(--theme-input-bg)] px-2 py-1 rounded inline-block">
-                    {{ element.regex || element.findRegex || t('regex.noScripts') }}
+                    {{ element.findRegex || element.regex || t('regex.noScripts') }}
                   </div>
                   <div v-if="!viewOnly" class="flex gap-2 mt-3">
                     <button

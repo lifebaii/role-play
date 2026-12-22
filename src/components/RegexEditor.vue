@@ -148,8 +148,8 @@ const localData = reactive({
 watch(() => props.editingData, (newData) => {
   if (newData) {
     localData.name = newData.name || newData.scriptName || ''
-    localData.regex = newData.regex || newData.findRegex || ''
-    localData.replacement = newData.replacement || newData.replaceString || ''
+    localData.regex = newData.findRegex || newData.regex || ''
+    localData.replacement = newData.replaceString || newData.replacement || ''
     localData.flags = newData.flags || 'g'
     localData.promptOnly = newData.promptOnly || false
     localData.markdownOnly = newData.markdownOnly || false

@@ -265,7 +265,16 @@ export function createIframe(rawHtml: string): string {
 }
 
 function getRegexScriptsHash(compiledRegexScripts: CompiledRegexScript[]): string {
-  return compiledRegexScripts.map(s => s.find + s.replace + JSON.stringify(s.condition)).join('|');
+  return compiledRegexScripts
+    .map(script => [
+      script.regex.source,
+      script.regex.flags,
+      script.replacement,
+      script.placement.join(','),
+      script.markdownOnly ? '1' : '0',
+      script.promptOnly ? '1' : '0'
+    ].join(':'))
+    .join('|');
 }
 
 export function renderMessage(options: RenderMessageOptions): string | RenderMessageResult {
