@@ -110,20 +110,35 @@
                 </button>
               </div>
             </div>
-            <button
-              ref="menuButtonRef"
-              :aria-expanded="showMenuDropdown"
-              :aria-label="t('common.more')"
-              @click="showMenuDropdown = !showMenuDropdown"
-              class="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-theme-text-primary dark:text-gray-200 rounded-xl flex-shrink-0 transition-all bg-white/70 dark:bg-black/50 border border-white/30 dark:border-white/10 hover:bg-white/85 dark:hover:bg-black/70"
-              style="backdrop-filter: blur(1px); -webkit-backdrop-filter: blur(1px);"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="1"/>
-                <circle cx="12" cy="5" r="1"/>
-                <circle cx="12" cy="19" r="1"/>
-              </svg>
-            </button>
+            <div class="flex items-center gap-1 sm:gap-2 flex-shrink-0">
+              <button
+                type="button"
+                :aria-label="t('chat.search.title')"
+                :title="t('chat.search.title')"
+                @click="openChatSearch"
+                class="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-theme-text-primary dark:text-gray-200 rounded-xl flex-shrink-0 transition-all bg-white/70 dark:bg-black/50 border border-white/30 dark:border-white/10 hover:bg-white/85 dark:hover:bg-black/70"
+                style="backdrop-filter: blur(1px); -webkit-backdrop-filter: blur(1px);"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="11" cy="11" r="7"/>
+                  <path d="m20 20-3.5-3.5"/>
+                </svg>
+              </button>
+              <button
+                ref="menuButtonRef"
+                :aria-expanded="showMenuDropdown"
+                :aria-label="t('common.more')"
+                @click="showMenuDropdown = !showMenuDropdown"
+                class="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-theme-text-primary dark:text-gray-200 rounded-xl flex-shrink-0 transition-all bg-white/70 dark:bg-black/50 border border-white/30 dark:border-white/10 hover:bg-white/85 dark:hover:bg-black/70"
+                style="backdrop-filter: blur(1px); -webkit-backdrop-filter: blur(1px);"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="1"/>
+                  <circle cx="12" cy="5" r="1"/>
+                  <circle cx="12" cy="19" r="1"/>
+                </svg>
+              </button>
+            </div>
             </div>
         </div>
 
@@ -514,6 +529,15 @@
       @clearAll="handleClearAllSessions"
     />
 
+    <ChatSearchModal
+      v-model:visible="showSearchModal"
+      :characters="searchCharacters"
+      :current-character-id="chatStore.currentCharacter?.id || ''"
+      :current-session-id="chatStore.currentSessionId"
+      :user-name="chatStore.userName || ''"
+      @select="handleSearchResultSelect"
+    />
+
     <ChatSyncModal
       v-if="backendEnabled && showChatSync"
       :show="showChatSync"
@@ -751,6 +775,7 @@ import type { CompiledRegexScript } from '@/composables/useChat'
 import { compileRegexScripts } from '@/utils/regexUtils'
 import { userApi } from '@/api'
 import { eventBus } from '@/utils/eventBus'
+import type { ChatSearchResult, SearchCharacter } from '@/utils/chatSearch'
 
 import ChatSidebar from './components/ChatSidebar.vue'
 import ChatMessages from './components/ChatMessages.vue'
@@ -765,6 +790,7 @@ const CustomModelConfigModal = defineAsyncComponent(() => import('./components/C
 const BackgroundSelectorModal = defineAsyncComponent(() => import('./components/BackgroundSelectorModal.vue'))
 const ChatSyncModal = defineAsyncComponent(() => import('./components/ChatSyncModal.vue'))
 const ChatSessionModal = defineAsyncComponent(() => import('./components/ChatSessionModal.vue'))
+const ChatSearchModal = defineAsyncComponent(() => import('./components/ChatSearchModal.vue'))
 const FriendSelector = defineAsyncComponent(() => import('@/components/FriendSelector.vue'))
 const LoginModal = defineAsyncComponent(() => import('@/components/LoginModal.vue'))
 
@@ -908,6 +934,7 @@ const showUserDataSettings = ref(false)
 const showBackgroundSelector = ref(false)
 const showChatSync = ref(false)
 const showSessionModal = ref(false)
+const showSearchModal = ref(false)
 const isSessionBusy = ref(false)
 const showChatStats = ref(false)
 const showAbout = ref(false)
@@ -1305,6 +1332,53 @@ function handleLoadMore() {
 }
 
 const chatMessagesRef = ref<InstanceType<typeof ChatMessages> | null>(null)
+
+const searchCharacters = computed<SearchCharacter[]>(() => {
+  const names = new Map<string, string>()
+  const add = (id: any, name: any) => {
+    if (typeof id !== 'string' || !id || names.has(id)) return
+    names.set(id, typeof name === 'string' && name ? name : t('chat.unknownCharacter'))
+  }
+  for (const friend of friendCharacters.value || []) {
+    const data: any = (friend as any).data || friend
+    add((friend as any).role_play?.id || (friend as any).id, data?.name || (friend as any).name)
+  }
+  const extraCharacters = [
+    chatStore.currentCharacter,
+    ...chatStore.userCharacters,
+    ...chatStore.localCharacters,
+    ...chatStore.characters,
+    ...chatStore.sharedCharacters,
+  ]
+  for (const character of extraCharacters) {
+    add((character as any)?.role_play?.id || (character as any)?.id, (character as any)?.name || (character as any)?.data?.name)
+  }
+  return Array.from(names, ([id, name]) => ({ id, name }))
+})
+
+function openChatSearch() {
+  showMenuDropdown.value = false
+  showSearchModal.value = true
+}
+
+async function handleSearchResultSelect(result: ChatSearchResult) {
+  showSearchModal.value = false
+  const switched = await chatStore.switchToConversation(result.characterId, result.sessionId)
+  if (!switched) {
+    showToast(t('chat.search.messageMissing'), 'error')
+    return
+  }
+  while (chatStore.displayOffset > 0) chatStore.loadMoreMessages()
+  await nextTick()
+  let found = false
+  for (let i = 0; i < 12 && !found; i++) {
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+    await nextTick()
+    found = (await chatMessagesRef.value?.scrollToMessage(result.messageId)) ?? false
+  }
+  if (!found) showToast(t('chat.search.messageMissing'), 'error')
+}
+
 const errorCopied = ref(false)
 let errorCopiedTimer: ReturnType<typeof setTimeout> | undefined
 

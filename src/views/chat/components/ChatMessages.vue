@@ -485,10 +485,52 @@ function preserveScrollOnLoadMore() {
   })
 }
 
+let searchHighlightTimer: ReturnType<typeof setTimeout> | null = null
+let searchHighlightElement: HTMLElement | null = null
+
+async function scrollToMessage(messageId: string): Promise<boolean> {
+  await nextTick()
+  const container = messagesContainer.value
+  const list = messageList.value
+  if (!container || !list) return false
+  const target = Array.from(list.querySelectorAll<HTMLElement>('[data-message-id]'))
+    .find(element => element.dataset.messageId === messageId)
+  if (!target) return false
+
+  await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+  const containerRect = container.getBoundingClientRect()
+  const targetRect = target.getBoundingClientRect()
+  const targetTop = container.scrollTop + (targetRect.top - containerRect.top) - Math.max(80, container.clientHeight * 0.26)
+  container.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' })
+
+  if (searchHighlightTimer) clearTimeout(searchHighlightTimer)
+  if (searchHighlightElement) {
+    searchHighlightElement.style.backgroundColor = ''
+    searchHighlightElement.style.boxShadow = ''
+    searchHighlightElement.style.borderRadius = ''
+  }
+  searchHighlightElement = target
+  target.style.transition = 'background-color 320ms ease, box-shadow 320ms ease'
+  target.style.backgroundColor = 'rgba(196,154,108,0.20)'
+  target.style.boxShadow = '0 0 0 3px rgba(196,154,108,0.30)'
+  target.style.borderRadius = '16px'
+  searchHighlightTimer = setTimeout(() => {
+    if (searchHighlightElement === target) {
+      target.style.backgroundColor = ''
+      target.style.boxShadow = ''
+      target.style.borderRadius = ''
+      searchHighlightElement = null
+    }
+    searchHighlightTimer = null
+  }, 2400)
+  return true
+}
+
 defineExpose({
   messagesContainer,
   scrollToBottom,
-  preserveScrollOnLoadMore
+  preserveScrollOnLoadMore,
+  scrollToMessage
 })
 </script>
 

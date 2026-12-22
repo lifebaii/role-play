@@ -209,6 +209,22 @@ export interface ChatMessages {
     onlyThisChat: string
     builtinModel: string
   }
+  search: {
+    title: string
+    placeholder: string
+    all: string
+    current: string
+    reading: string
+    hint: string
+    empty: string
+    resultCount: string
+    truncated: string
+    readFailed: string
+    retry: string
+    messageMissing: string
+    clear: string
+    me: string
+  }
   menu: {
     newChat: string
     export: string

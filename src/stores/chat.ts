@@ -1668,6 +1668,7 @@ const globalDefaultModel = ref('')
     currentSessionId,
     currentSession,
     switchChatSession,
+    switchToConversation,
     recentConversations,
     quickSwitchTarget,
     isQuickSwitching,

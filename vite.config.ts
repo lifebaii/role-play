@@ -89,7 +89,7 @@ export default defineConfig(({ command, mode }) => {
           skipWaiting: false,
           globPatterns: [
             'index.html', 'favicon.png', 'default-avatar.svg', 'pwa-*.png', 'jquery.min.js',
-            'assets/{index,ChatView,ChatSessionModal,CustomModelConfigModal,AvatarImage*,messageRenderer,vuedraggable.umd}-*.{js,css}'
+            'assets/{index,ChatView,ChatSessionModal,ChatSearchModal,CustomModelConfigModal,AvatarImage*,messageRenderer,vuedraggable.umd}-*.{js,css}'
           ],
           navigateFallbackAllowlist: [/^\/role-play\/(?:index\.html)?(?:\?.*)?$/],
           runtimeCaching: [

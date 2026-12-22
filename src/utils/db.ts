@@ -515,6 +515,56 @@ export async function getChatSessions(characterId: string): Promise<ChatSessionM
   return chatTransaction(store => readChatSessionIndex(store, characterId, true))
 }
 
+export interface ChatSessionSearchSource {
+  characterId: string
+  session: ChatSessionMeta
+  messages: ChatMessage[]
+}
+
+/**
+ * 只读遍历本地所有会话，用于对话内容搜索。
+ * 不初始化或补建任何角色/会话，避免搜索操作改动用户数据。
+ */
+export async function getAllChatSessionsForSearch(): Promise<ChatSessionSearchSource[]> {
+  const database = await getDB()
+  return new Promise<ChatSessionSearchSource[]>((resolve, reject) => {
+    const transaction = database.transaction([STORE_NAME], 'readonly')
+    const store = transaction.objectStore(STORE_NAME)
+    const sessionIndexes = new Map<string, ChatSessionMeta[]>()
+    const sessionMessages = new Map<string, ChatMessage[]>()
+    const request = store.openCursor()
+
+    request.onerror = () => reject(request.error)
+    request.onsuccess = () => {
+      const cursor = request.result
+      if (!cursor) return
+      const key = String(cursor.key)
+      if (key.startsWith(CHAT_SESSION_INDEX_PREFIX)) {
+        const characterId = key.slice(CHAT_SESSION_INDEX_PREFIX.length)
+        if (Array.isArray(cursor.value)) sessionIndexes.set(characterId, cursor.value)
+      } else if (key.startsWith(CHAT_SESSION_MESSAGE_PREFIX)) {
+        const sessionId = key.slice(CHAT_SESSION_MESSAGE_PREFIX.length)
+        if (Array.isArray(cursor.value)) sessionMessages.set(sessionId, cursor.value)
+      }
+      cursor.continue()
+    }
+    transaction.oncomplete = () => {
+      const result: ChatSessionSearchSource[] = []
+      for (const [characterId, sessions] of sessionIndexes) {
+        for (const session of sessions) {
+          const messages = sessionMessages.get(session.id)
+          if (messages && messages.length > 0) {
+            result.push({ characterId, session, messages })
+          }
+        }
+      }
+      resolve(result)
+    }
+    transaction.onerror = () => reject(transaction.error)
+    transaction.onabort = () => reject(transaction.error || new Error('搜索对话读取已中止'))
+  })
+}
+
 export async function createChatSession(
   characterId: string,
   messages: ChatMessage[] = [],
