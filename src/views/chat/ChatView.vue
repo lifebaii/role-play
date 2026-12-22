@@ -1146,10 +1146,8 @@ function showToast(message: string, type: 'success' | 'error' = 'success') {
   dismissToast()
   toastMessage.value = message
   toastType.value = type
-  // 错误提示保持显示，点击其他位置或按 Esc 关闭；成功提示仍自动消失
-  if (type === 'success') {
-    toastTimer = setTimeout(dismissToast, 3000)
-  }
+  // 错误提示 10 秒后自动消失，也可点击其他位置或按 Esc 立即关闭
+  toastTimer = setTimeout(dismissToast, type === 'error' ? 10000 : 3000)
 }
 
 function handleToastOutsidePointer(event: PointerEvent) {
