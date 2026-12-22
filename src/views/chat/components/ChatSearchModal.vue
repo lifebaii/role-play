@@ -221,14 +221,39 @@ const loadError = ref(false)
 const sessions = ref<LoadedSearchSession[]>([])
 const inputRef = ref<HTMLInputElement | null>(null)
 const recentSearches = ref<string[]>([])
+const viewportHeight = ref(0)
+const viewportTop = ref(0)
 const historyKey = 'role_play_chat_search_history'
 let loadToken = 0
+let viewportTimer: number | undefined
 
-// 随可视视口/输入法调整高度；手机全屏从顶部开始，输入框不会被输入法盖住。
+// 直接跟踪可视视口，而不是沿用聊天页的键盘高度兜底变量。
+// 输入法收起后立即恢复整屏高度，不会留下空白直到再次点击。
 const overlayStyle = computed(() => ({
-  top: 'var(--viewport-top, 0px)',
-  height: 'var(--chat-height-limit, var(--app-height, 100dvh))',
+  top: `${viewportTop.value}px`,
+  height: `${viewportHeight.value}px`,
 }))
+
+function syncViewport() {
+  const viewport = window.visualViewport
+  const layoutHeight = Math.min(window.innerHeight || 0, document.documentElement.clientHeight || window.innerHeight || 0)
+  const height = viewport?.height || layoutHeight || 500
+  viewportHeight.value = Math.round(Math.max(160, Math.min(height, layoutHeight || height)))
+  viewportTop.value = Math.round(Math.max(0, viewport?.offsetTop || 0))
+}
+
+function startViewportSync() {
+  syncViewport()
+  if (viewportTimer !== undefined) window.clearInterval(viewportTimer)
+  viewportTimer = window.setInterval(syncViewport, 120)
+}
+
+function stopViewportSync() {
+  if (viewportTimer !== undefined) {
+    window.clearInterval(viewportTimer)
+    viewportTimer = undefined
+  }
+}
 
 const hasCurrent = computed(() => !!props.currentCharacterId && !!props.currentSessionId)
 const searchOutput = computed(() => searchLoadedSessions(sessions.value, query.value, {
@@ -301,6 +326,7 @@ function retryLoad() {
 watch(() => props.visible, async (visible) => {
   if (!visible) {
     loadToken++
+    stopViewportSync()
     return
   }
   query.value = ''
@@ -309,6 +335,7 @@ watch(() => props.visible, async (visible) => {
   loadError.value = false
   loadHistory()
   void loadSessions()
+  startViewportSync()
   await nextTick()
   inputRef.value?.focus()
 })
@@ -343,9 +370,18 @@ function handleKeydown(event: KeyboardEvent) {
 
 onMounted(() => {
   document.addEventListener('keydown', handleKeydown)
+  window.addEventListener('resize', syncViewport)
+  window.addEventListener('orientationchange', syncViewport)
+  window.visualViewport?.addEventListener('resize', syncViewport)
+  window.visualViewport?.addEventListener('scroll', syncViewport)
 })
 onUnmounted(() => {
   document.removeEventListener('keydown', handleKeydown)
+  window.removeEventListener('resize', syncViewport)
+  window.removeEventListener('orientationchange', syncViewport)
+  window.visualViewport?.removeEventListener('resize', syncViewport)
+  window.visualViewport?.removeEventListener('scroll', syncViewport)
+  stopViewportSync()
   loadToken++
 })
 </script>
