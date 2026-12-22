@@ -141,6 +141,8 @@ const enUS: LocaleMessages = {
     quickSwitchTo: 'Switch to {name}',
     quickSwitchUnavailable: 'No other conversation to switch to',
     quickSwitchFailed: 'Failed to switch conversation',
+    quickSwitchButton: 'Quick switch button',
+    quickSwitchButtonHint: 'Show the conversation switch button beside the input box',
     autoSwitchAfterSend: 'Auto-switch',
     autoSwitchAfterSendHint: 'After sending, switch to the other recently used conversation',
     newReply: 'New reply',

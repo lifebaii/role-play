@@ -156,6 +156,29 @@
           </button>
           <button
             role="switch"
+            :aria-checked="showQuickSwitchButton"
+            :title="t('chat.quickSwitchButtonHint')"
+            @click.stop="toggleQuickSwitchButton"
+            class="w-full px-4 py-2.5 text-left text-sm menu-dropdown-item flex items-center gap-3 transition-all"
+          >
+            <div :class="showQuickSwitchButton
+              ? 'w-7 h-7 rounded-lg bg-gradient-to-r from-[var(--theme-primary)] to-[var(--theme-secondary)] flex items-center justify-center text-white shadow-lg shadow-[var(--theme-primary)]/25'
+              : 'w-7 h-7 rounded-lg bg-[var(--theme-card-hover)] flex items-center justify-center text-theme-text-secondary'">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7h13l-3-3m3 3-3 3M20 17H7l3-3m-3 3 3 3" />
+              </svg>
+            </div>
+            <span :class="showQuickSwitchButton ? 'text-theme-text-primary' : 'text-theme-text-secondary'">
+              {{ t('chat.quickSwitchButton') }}
+            </span>
+            <div class="ml-auto flex items-center">
+              <div class="w-10 h-5 rounded-full relative" :class="showQuickSwitchButton ? 'bg-[var(--theme-success)]' : 'bg-[var(--theme-card-hover)]'">
+                <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full shadow-md transition-transform" :class="{ 'translate-x-5': showQuickSwitchButton }"></div>
+              </div>
+            </div>
+          </button>
+          <button
+            role="switch"
             :aria-checked="autoSwitchAfterSend"
             :title="t('chat.autoSwitchAfterSendHint')"
             @click.stop="toggleAutoSwitchAfterSend"
@@ -341,6 +364,7 @@
           :suggestions="chatStore.suggestions"
           :is-generating-suggestions="showSuggestionButton && chatStore.isGeneratingSuggestions"
           :show-suggestion-button="showSuggestionButton"
+          :show-quick-switch-button="showQuickSwitchButton"
           :quick-switch-label="quickSwitchLabel"
           :quick-switch-disabled="quickSwitchDisabled"
           :quick-switch-unread="quickSwitchTargetUnread"
@@ -1152,6 +1176,8 @@ const editingIndex = ref(-1)
 const showSuggestionButton = ref(localStorage.getItem(suggestionButtonKey) !== 'false')
 const autoSwitchAfterSendKey = 'role_play_auto_switch_after_send'
 const autoSwitchAfterSend = ref(localStorage.getItem(autoSwitchAfterSendKey) === 'true')
+const showQuickSwitchButtonKey = 'role_play_show_quick_switch_button'
+const showQuickSwitchButton = ref(localStorage.getItem(showQuickSwitchButtonKey) !== 'false')
   const isLoadingMore = ref(false)
 
 const quickSwitchTarget = computed(() => chatStore.quickSwitchTarget)
@@ -1182,6 +1208,11 @@ const quickSwitchDisabled = computed(() =>
 function toggleAutoSwitchAfterSend() {
   autoSwitchAfterSend.value = !autoSwitchAfterSend.value
   localStorage.setItem(autoSwitchAfterSendKey, String(autoSwitchAfterSend.value))
+}
+
+function toggleQuickSwitchButton() {
+  showQuickSwitchButton.value = !showQuickSwitchButton.value
+  localStorage.setItem(showQuickSwitchButtonKey, String(showQuickSwitchButton.value))
 }
 
 async function handleQuickSwitch() {

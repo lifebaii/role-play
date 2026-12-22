@@ -57,6 +57,7 @@
         </button>
 
         <button
+          v-if="showQuickSwitchButton"
           type="button"
           data-quick-switch
           @click="$emit('quickSwitch')"
@@ -123,6 +124,7 @@ const props = withDefaults(defineProps<{
   suggestions: string[]
   isGeneratingSuggestions: boolean
   showSuggestionButton: boolean
+  showQuickSwitchButton?: boolean
   currentModel?: string
   modelOptions?: ModelPickerOption[]
   activeConfigId?: string
@@ -133,6 +135,7 @@ const props = withDefaults(defineProps<{
   quickSwitchReplying?: boolean
 }>(), {
   currentModel: '',
+  showQuickSwitchButton: true,
   modelOptions: () => [],
   activeConfigId: '',
   activeConfigName: '',

@@ -139,6 +139,8 @@ export interface ChatMessages {
   quickSwitchTo: string
   quickSwitchUnavailable: string
   quickSwitchFailed: string
+  quickSwitchButton: string
+  quickSwitchButtonHint: string
   autoSwitchAfterSend: string
   autoSwitchAfterSendHint: string
   newReply: string

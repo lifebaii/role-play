@@ -141,6 +141,8 @@ const zhCN: LocaleMessages = {
     quickSwitchTo: '切换到 {name}',
     quickSwitchUnavailable: '暂无其他可切换的对话',
     quickSwitchFailed: '切换对话失败',
+    quickSwitchButton: '切换对话按钮',
+    quickSwitchButtonHint: '在输入框旁显示切换对话按钮',
     autoSwitchAfterSend: '发完切对话',
     autoSwitchAfterSendHint: '发送消息后自动切到最近使用的另一个对话',
     newReply: '有新回复',
