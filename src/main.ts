@@ -71,7 +71,7 @@ function dismissChatKeyboard() {
   const input = document.activeElement
   stopKeyboardTracking()
   clearChatKeyboardFallback()
-  if (input instanceof HTMLInputElement && input.matches('.chat-input-area input')) input.blur()
+  if (input instanceof HTMLInputElement && input.matches('.chat-input-area input, .chat-search-input')) input.blur()
 }
 
 function checkChatKeyboard(input: HTMLElement) {
@@ -174,7 +174,7 @@ document.addEventListener('click', event => {
 })
 document.addEventListener('focusout', syncAfterKeyboardTransition)
 document.addEventListener('focusout', e => {
-  if (!(e.target instanceof Element) || !e.target.matches('.chat-input-area input')) return
+  if (!(e.target instanceof Element) || !e.target.matches('.chat-input-area input, .chat-search-input')) return
   stopKeyboardTracking()
   window.clearTimeout(fallbackTimer)
   if (e.relatedTarget instanceof Element && e.relatedTarget.closest('.chat-input-area button')) {
@@ -190,7 +190,7 @@ window.addEventListener('orientationchange', dismissChatKeyboard)
 document.addEventListener('focusin', (e) => {
   syncAfterKeyboardTransition()
   const target = e.target as HTMLElement
-  if (target.matches('.chat-input-area input')) checkChatKeyboard(target)
+  if (target.matches('.chat-input-area input, .chat-search-input')) checkChatKeyboard(target)
   if (target.matches('input:not(.chat-input-field), textarea')) {
     setTimeout(() => {
       if (document.activeElement === target) {

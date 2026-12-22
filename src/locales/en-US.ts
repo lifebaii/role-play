@@ -226,6 +226,9 @@ const enUS: LocaleMessages = {
       messageMissing: 'This message no longer exists',
       clear: 'Clear keyword',
       me: 'Me',
+      recent: 'Recent searches',
+      clearHistory: 'Clear history',
+      localTag: 'Local chats',
     },
     menu: {
       newChat: 'New Chat',

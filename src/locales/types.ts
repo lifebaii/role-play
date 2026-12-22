@@ -224,6 +224,9 @@ export interface ChatMessages {
     messageMissing: string
     clear: string
     me: string
+    recent: string
+    clearHistory: string
+    localTag: string
   }
   menu: {
     newChat: string

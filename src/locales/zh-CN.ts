@@ -226,6 +226,9 @@ const zhCN: LocaleMessages = {
       messageMissing: '这条消息已不存在',
       clear: '清空关键词',
       me: '我',
+      recent: '最近搜索',
+      clearHistory: '清空记录',
+      localTag: '本地对话',
     },
     menu: {
       newChat: '新对话',

@@ -1,155 +1,192 @@
 <template>
-  <div
-    v-if="visible"
-    class="fixed inset-0 z-[9999] flex items-end justify-center bg-black/50 p-0 backdrop-blur-xl sm:items-center sm:p-4"
-    @click.self="close"
-  >
+  <Transition name="search-page">
     <div
-      role="dialog"
-      aria-modal="true"
-      :aria-label="t('chat.search.title')"
-      class="chat-card flex w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border border-theme-border shadow-2xl sm:rounded-3xl"
-      style="max-height: min(88vh, calc(var(--vh, 1vh) * 88));"
+      v-if="visible"
+      class="fixed left-0 right-0 z-[9999] flex justify-center overflow-hidden sm:items-center sm:justify-center sm:bg-black/40 sm:p-4 sm:backdrop-blur-sm"
+      :style="overlayStyle"
+      @click.self="close"
     >
-      <header class="flex flex-shrink-0 items-center justify-between border-b border-theme-border bg-[var(--theme-card-hover)]/60 p-4 sm:p-5">
-        <div class="flex min-w-0 items-center gap-2.5">
-          <div class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-xl bg-[var(--theme-primary)]/10 text-theme-text-accent">
-            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <div
+        role="dialog"
+        aria-modal="true"
+        :aria-label="t('chat.search.title')"
+        class="flex h-full w-full flex-col overflow-hidden bg-[var(--theme-bg-start)] sm:h-auto sm:max-h-[86vh] sm:max-w-2xl sm:rounded-3xl sm:border sm:border-theme-border sm:bg-[var(--theme-card-bg)] sm:shadow-2xl"
+      >
+        <header class="flex-shrink-0" :style="{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 0.35rem)' }">
+          <div class="flex items-center gap-1 px-2.5 pb-1 sm:gap-1.5 sm:px-5 sm:pb-0 sm:pt-3">
+            <button
+              type="button"
+              class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full text-theme-text-primary transition-colors hover:bg-[var(--theme-card-bg)] active:scale-95"
+              :aria-label="t('common.close')"
+              @click="close"
+            >
+              <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+              </svg>
+            </button>
+            <h2 class="min-w-0 truncate text-lg font-bold text-theme-text-primary sm:text-xl">{{ t('chat.search.title') }}</h2>
+            <span class="ml-auto inline-flex flex-shrink-0 items-center rounded-full border border-theme-border bg-[var(--theme-card-bg)]/70 px-2.5 py-1 text-[11px] font-medium text-theme-text-secondary">
+              {{ t('chat.search.localTag') }}
+            </span>
+          </div>
+        </header>
+
+        <div class="flex-shrink-0 px-4 pb-2 pt-2 sm:px-5 sm:pt-3">
+          <div class="relative">
+            <svg class="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-theme-text-accent" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <circle cx="11" cy="11" r="7" stroke-width="2" />
               <path stroke-linecap="round" stroke-width="2" d="m20 20-3.5-3.5" />
             </svg>
-          </div>
-          <div class="min-w-0">
-            <h2 class="truncate text-lg font-bold text-theme-text-primary sm:text-xl">{{ t('chat.search.title') }}</h2>
+            <input
+              ref="inputRef"
+              v-model="query"
+              type="text"
+              enterkeyhint="search"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              :placeholder="t('chat.search.placeholder')"
+              :aria-label="t('chat.search.placeholder')"
+              class="chat-search-input w-full rounded-2xl border border-theme-border bg-[var(--theme-card-bg)] py-3 pl-11 pr-11 text-base text-theme-text-primary shadow-lg shadow-[var(--theme-shadow-light)] outline-none transition-all placeholder:text-theme-text-secondary/55"
+              @keydown.enter.prevent="handleEnter"
+            />
+            <button
+              v-if="query"
+              type="button"
+              class="absolute right-2.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-[var(--theme-card-hover)] text-theme-text-secondary transition-colors hover:text-theme-text-primary active:scale-95"
+              :aria-label="t('chat.search.clear')"
+              @mousedown.prevent
+              @click="clearQuery"
+            >
+              <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
           </div>
         </div>
-        <button
-          type="button"
-          class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl text-theme-text-secondary transition-colors hover:bg-[var(--theme-card-hover)] hover:text-theme-text-primary"
-          :aria-label="t('common.close')"
-          @click="close"
-        >
-          <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
-      </header>
 
-      <div class="flex-shrink-0 space-y-3 border-b border-theme-border p-3 sm:p-4">
-        <div class="relative">
-          <svg class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-theme-text-secondary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <circle cx="11" cy="11" r="7" stroke-width="2" />
-            <path stroke-linecap="round" stroke-width="2" d="m20 20-3.5-3.5" />
-          </svg>
-          <input
-            ref="inputRef"
-            v-model="query"
-            type="text"
-            enterkeyhint="search"
-            autocomplete="off"
-            autocapitalize="off"
-            spellcheck="false"
-            :placeholder="t('chat.search.placeholder')"
-            :aria-label="t('chat.search.placeholder')"
-            class="w-full rounded-2xl border-2 border-theme-border py-2.5 pl-9 pr-10 text-base text-theme-text-primary outline-none transition-colors chat-input-field focus:border-[var(--theme-primary)]"
-          />
-          <button
-            v-if="query"
-            type="button"
-            class="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-theme-text-secondary transition-colors hover:bg-[var(--theme-card-hover)] hover:text-theme-text-primary"
-            :aria-label="t('chat.search.clear')"
-            @click="clearQuery"
-          >
-            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            class="rounded-full px-3 py-1.5 text-xs font-semibold transition-colors"
-            :class="scope === 'all'
-              ? 'bg-gradient-to-r from-[var(--theme-primary)] to-[var(--theme-secondary)] text-white shadow-md shadow-[var(--theme-primary)]/20'
-              : 'border border-theme-border text-theme-text-secondary hover:bg-[var(--theme-card-hover)]'"
-            @click="scope = 'all'"
-          >
-            {{ t('chat.search.all') }}
-          </button>
-          <button
-            type="button"
-            class="rounded-full px-3 py-1.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45"
-            :class="scope === 'current'
-              ? 'bg-gradient-to-r from-[var(--theme-primary)] to-[var(--theme-secondary)] text-white shadow-md shadow-[var(--theme-primary)]/20'
-              : 'border border-theme-border text-theme-text-secondary hover:bg-[var(--theme-card-hover)]'"
-            :disabled="!hasCurrent"
-            @click="scope = 'current'"
-          >
-            {{ t('chat.search.current') }}
-          </button>
+        <div class="flex flex-shrink-0 items-center gap-2 px-4 pb-3 sm:px-5">
+          <div class="inline-flex items-center rounded-full border border-theme-border bg-[var(--theme-card-bg)]/70 p-1">
+            <button
+              type="button"
+              class="rounded-full px-3 py-1.5 text-xs font-semibold transition-all"
+              :class="scope === 'all'
+                ? 'bg-gradient-to-r from-[var(--theme-primary)] to-[var(--theme-secondary)] text-white shadow-sm'
+                : 'text-theme-text-secondary hover:text-theme-text-primary'"
+              @click="scope = 'all'"
+            >
+              {{ t('chat.search.all') }}
+            </button>
+            <button
+              type="button"
+              class="rounded-full px-3 py-1.5 text-xs font-semibold transition-all disabled:cursor-not-allowed disabled:opacity-40"
+              :class="scope === 'current'
+                ? 'bg-gradient-to-r from-[var(--theme-primary)] to-[var(--theme-secondary)] text-white shadow-sm'
+                : 'text-theme-text-secondary hover:text-theme-text-primary'"
+              :disabled="!hasCurrent"
+              @click="scope = 'current'"
+            >
+              {{ t('chat.search.current') }}
+            </button>
+          </div>
           <span v-if="query.trim() && !loading && !loadError" class="ml-auto text-xs text-theme-text-secondary">
             {{ t('chat.search.resultCount', { count: total }) }}
           </span>
         </div>
-      </div>
 
-      <div class="flex-1 overflow-y-auto overscroll-contain p-2 sm:p-3" data-scrollable="true" style="-webkit-overflow-scrolling: touch;">
-        <div v-if="loading" class="flex flex-col items-center justify-center gap-3 py-10 text-sm text-theme-text-secondary" role="status">
-          <div class="h-5 w-5 animate-spin rounded-full border-2 border-[var(--theme-primary)] border-t-transparent"></div>
-          <span>{{ t('chat.search.reading') }}</span>
+        <div
+          class="flex-1 overflow-y-auto overscroll-contain px-3 pb-6 pt-1 sm:px-4 sm:pb-4"
+          data-scrollable="true"
+          style="-webkit-overflow-scrolling: touch; padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 1.5rem);"
+        >
+          <div v-if="loading" class="flex h-full min-h-[280px] flex-col items-center justify-center gap-3 py-10 text-sm text-theme-text-secondary" role="status">
+            <div class="h-5 w-5 animate-spin rounded-full border-2 border-[var(--theme-primary)] border-t-transparent"></div>
+            <span>{{ t('chat.search.reading') }}</span>
+          </div>
+
+          <div v-else-if="loadError" class="flex h-full min-h-[280px] flex-col items-center justify-center gap-3 px-4 py-10 text-center text-sm text-theme-text-secondary">
+            <span>{{ t('chat.search.readFailed') }}</span>
+            <button
+              type="button"
+              class="rounded-xl bg-[var(--theme-card-bg)] px-4 py-2 text-sm font-medium text-theme-text-accent shadow-sm transition-colors hover:bg-[var(--theme-primary)]/10"
+              @click="retryLoad"
+            >
+              {{ t('chat.search.retry') }}
+            </button>
+          </div>
+
+          <div v-else-if="!query.trim()" class="flex h-full min-h-[300px] flex-col items-center justify-center px-5 py-8 text-center">
+            <div class="flex h-16 w-16 items-center justify-center rounded-full bg-[var(--theme-primary)]/10 text-theme-text-accent">
+              <svg class="h-7 w-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <circle cx="11" cy="11" r="7" stroke-width="1.8" />
+                <path stroke-linecap="round" stroke-width="1.8" d="m20 20-3.5-3.5" />
+              </svg>
+            </div>
+            <p class="mt-4 max-w-sm text-sm leading-relaxed text-theme-text-secondary">{{ t('chat.search.hint') }}</p>
+
+            <div v-if="recentSearches.length > 0" class="mt-7 w-full max-w-md">
+              <div class="mb-2.5 flex items-center justify-between px-1">
+                <span class="text-xs font-semibold tracking-wide text-theme-text-secondary">{{ t('chat.search.recent') }}</span>
+                <button
+                  type="button"
+                  class="rounded-lg px-2 py-1 text-xs font-medium text-theme-text-accent transition-colors hover:bg-[var(--theme-primary)]/10"
+                  @click="clearHistory"
+                >
+                  {{ t('chat.search.clearHistory') }}
+                </button>
+              </div>
+              <div class="flex flex-wrap justify-center gap-2">
+                <button
+                  v-for="term in recentSearches"
+                  :key="term"
+                  type="button"
+                  class="max-w-full truncate rounded-full border border-theme-border bg-[var(--theme-card-bg)]/80 px-3 py-1.5 text-xs text-theme-text-primary shadow-sm transition-all hover:border-[var(--theme-primary)]/40 active:scale-95"
+                  @click="applyRecent(term)"
+                >
+                  {{ term }}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div v-else-if="results.length === 0" class="flex h-full min-h-[280px] flex-col items-center justify-center px-4 py-12 text-center">
+            <div class="flex h-14 w-14 items-center justify-center rounded-full bg-[var(--theme-primary)]/10 text-theme-text-secondary/70">
+              <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <circle cx="11" cy="11" r="7" stroke-width="1.8" />
+                <path stroke-linecap="round" stroke-width="1.8" d="m20 20-3.5-3.5" />
+              </svg>
+            </div>
+            <p class="mt-3 max-w-sm break-words text-sm leading-relaxed text-theme-text-secondary">{{ t('chat.search.empty', { query: query.trim() }) }}</p>
+          </div>
+
+          <template v-else>
+            <p v-if="truncated" class="px-1 pb-2 text-xs text-theme-text-secondary">
+              {{ t('chat.search.truncated', { count: results.length }) }}
+            </p>
+            <ul class="space-y-2.5">
+              <li v-for="result in results" :key="result.key">
+                <button
+                  type="button"
+                  class="w-full rounded-2xl border border-theme-border/80 bg-[var(--theme-card-bg)] px-3.5 py-3 text-left shadow-sm transition-all hover:border-[var(--theme-primary)]/30 hover:shadow-md active:scale-[0.99]"
+                  @click="pick(result)"
+                >
+                  <div class="flex min-w-0 items-center gap-1.5">
+                    <span class="truncate text-xs font-bold text-theme-text-accent">{{ result.characterName }}</span>
+                    <span class="flex-shrink-0 text-theme-text-secondary/40">·</span>
+                    <span class="min-w-0 flex-1 truncate text-xs text-theme-text-secondary">{{ result.sessionTitle || t('chat.sessions.untitled') }}</span>
+                    <span v-if="result.role === 'user'" class="flex-shrink-0 rounded-full bg-[var(--theme-primary)]/10 px-2 py-0.5 text-[10px] font-semibold text-theme-text-accent">
+                      {{ t('chat.search.me') }}
+                    </span>
+                  </div>
+                  <p class="mt-1.5 line-clamp-3 break-words text-sm leading-relaxed text-theme-text-primary">{{ result.before }}<mark class="search-highlight">{{ result.match }}</mark>{{ result.after }}</p>
+                </button>
+              </li>
+            </ul>
+          </template>
         </div>
-
-        <div v-else-if="loadError" class="flex flex-col items-center gap-3 px-4 py-10 text-center text-sm text-theme-text-secondary">
-          <span>{{ t('chat.search.readFailed') }}</span>
-          <button
-            type="button"
-            class="rounded-xl bg-[var(--theme-card-hover)] px-4 py-2 text-sm font-medium text-theme-text-accent transition-colors hover:bg-[var(--theme-primary)]/10"
-            @click="retryLoad"
-          >
-            {{ t('chat.search.retry') }}
-          </button>
-        </div>
-
-        <div v-else-if="!query.trim()" class="flex flex-col items-center justify-center gap-2.5 px-4 py-12 text-center text-sm text-theme-text-secondary">
-          <svg class="h-9 w-9 text-theme-text-secondary/45" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <circle cx="11" cy="11" r="7" stroke-width="1.5" />
-            <path stroke-linecap="round" stroke-width="1.5" d="m20 20-3.5-3.5" />
-          </svg>
-          <span>{{ t('chat.search.hint') }}</span>
-        </div>
-
-        <div v-else-if="results.length === 0" class="px-4 py-12 text-center text-sm text-theme-text-secondary">
-          {{ t('chat.search.empty', { query: query.trim() }) }}
-        </div>
-
-        <template v-else>
-          <p v-if="truncated" class="px-2 pb-2 text-xs text-theme-text-secondary">
-            {{ t('chat.search.truncated', { count: results.length }) }}
-          </p>
-          <ul class="space-y-2">
-            <li v-for="result in results" :key="result.key">
-              <button
-                type="button"
-                class="w-full rounded-2xl border border-theme-border p-3 text-left transition-colors hover:bg-[var(--theme-card-hover)] active:scale-[0.99]"
-                @click="pick(result)"
-              >
-                <div class="flex min-w-0 items-center gap-1.5">
-                  <span class="truncate text-xs font-semibold text-theme-text-accent">{{ result.characterName }}</span>
-                  <span class="flex-shrink-0 text-theme-text-secondary/50">·</span>
-                  <span class="min-w-0 flex-1 truncate text-xs text-theme-text-secondary">{{ result.sessionTitle || t('chat.sessions.untitled') }}</span>
-                  <span v-if="result.role === 'user'" class="flex-shrink-0 rounded-full bg-[var(--theme-primary)]/10 px-2 py-0.5 text-[10px] font-semibold text-theme-text-accent">
-                    {{ t('chat.search.me') }}
-                  </span>
-                </div>
-                <p class="mt-1.5 line-clamp-3 break-words text-sm leading-relaxed text-theme-text-primary">{{ result.before }}<mark class="rounded bg-[var(--theme-primary)]/20 px-0.5 font-semibold text-theme-text-primary">{{ result.match }}</mark>{{ result.after }}</p>
-              </button>
-            </li>
-          </ul>
-        </template>
       </div>
     </div>
-  </div>
+  </Transition>
 </template>
 
 <script setup lang="ts">
@@ -183,7 +220,15 @@ const loading = ref(false)
 const loadError = ref(false)
 const sessions = ref<LoadedSearchSession[]>([])
 const inputRef = ref<HTMLInputElement | null>(null)
+const recentSearches = ref<string[]>([])
+const historyKey = 'role_play_chat_search_history'
 let loadToken = 0
+
+// 随可视视口/输入法调整高度；手机全屏从顶部开始，输入框不会被输入法盖住。
+const overlayStyle = computed(() => ({
+  top: 'var(--viewport-top, 0px)',
+  height: 'var(--chat-height-limit, var(--app-height, 100dvh))',
+}))
 
 const hasCurrent = computed(() => !!props.currentCharacterId && !!props.currentSessionId)
 const searchOutput = computed(() => searchLoadedSessions(sessions.value, query.value, {
@@ -195,6 +240,41 @@ const searchOutput = computed(() => searchLoadedSessions(sessions.value, query.v
 const results = computed(() => searchOutput.value.results)
 const total = computed(() => searchOutput.value.total)
 const truncated = computed(() => searchOutput.value.truncated)
+
+function loadHistory() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(historyKey) || '[]')
+    recentSearches.value = Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === 'string' && !!item.trim()).slice(0, 6)
+      : []
+  } catch {
+    recentSearches.value = []
+  }
+}
+
+function rememberSearch(term: string) {
+  const value = term.trim()
+  if (!value) return
+  recentSearches.value = [value, ...recentSearches.value.filter(item => item !== value)].slice(0, 6)
+  try {
+    localStorage.setItem(historyKey, JSON.stringify(recentSearches.value))
+  } catch {
+    // 本地存储不可用时只保留当前会话内的记录
+  }
+}
+
+function clearHistory() {
+  recentSearches.value = []
+  try {
+    localStorage.removeItem(historyKey)
+  } catch {
+    // 忽略存储不可用
+  }
+}
+
+function applyRecent(term: string) {
+  query.value = term
+}
 
 async function loadSessions() {
   const token = ++loadToken
@@ -227,12 +307,14 @@ watch(() => props.visible, async (visible) => {
   scope.value = 'all'
   sessions.value = []
   loadError.value = false
+  loadHistory()
   void loadSessions()
   await nextTick()
   inputRef.value?.focus()
 })
 
 function close() {
+  inputRef.value?.blur()
   emit('update:visible', false)
 }
 
@@ -241,7 +323,14 @@ function clearQuery() {
   inputRef.value?.focus()
 }
 
+function handleEnter() {
+  if (query.value.trim() && results.value.length > 0) rememberSearch(query.value)
+  inputRef.value?.blur()
+}
+
 function pick(result: ChatSearchResult) {
+  rememberSearch(query.value)
+  inputRef.value?.blur()
   emit('select', result)
 }
 
@@ -260,3 +349,28 @@ onUnmounted(() => {
   loadToken++
 })
 </script>
+
+<style scoped>
+.chat-search-input:focus {
+  border-color: var(--theme-primary);
+  box-shadow: 0 0 0 4px rgba(18, 172, 153, 0.14), 0 8px 24px var(--theme-shadow-light);
+}
+.search-page-enter-active,
+.search-page-leave-active {
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+.search-page-enter-from,
+.search-page-leave-to {
+  opacity: 0;
+  transform: translateY(8px);
+}
+.search-highlight {
+  background: rgba(250, 204, 21, 0.36);
+  color: inherit;
+  font-weight: 600;
+  padding: 0 0.12em;
+  border-radius: 0.25em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+</style>
