@@ -88,6 +88,45 @@ interface StreamContext {
   currentWaitTime: string
 }
 
+export interface QuickSwitchConversation {
+  characterId: string
+  sessionId: string
+  characterName: string
+  sessionTitle: string
+  visitedAt: number
+}
+
+const recentConversationsStorageKey = 'role_play_recent_conversations'
+const MAX_RECENT_CONVERSATIONS = 6
+
+function getCharacterRecordId(character: any): string {
+  return character?.role_play?.id || character?.id || ''
+}
+
+function getCharacterRecordName(character: any): string {
+  return character?.name || character?.data?.name || character?.role_play?.name || ''
+}
+
+function readRecentConversations(): QuickSwitchConversation[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(recentConversationsStorageKey) || '[]')
+    if (!Array.isArray(parsed)) return []
+    return parsed
+      .filter(item => item && typeof item.characterId === 'string' && item.characterId
+        && typeof item.sessionId === 'string' && item.sessionId)
+      .map(item => ({
+        characterId: item.characterId,
+        sessionId: item.sessionId,
+        characterName: typeof item.characterName === 'string' ? item.characterName : '',
+        sessionTitle: typeof item.sessionTitle === 'string' ? item.sessionTitle : '',
+        visitedAt: typeof item.visitedAt === 'number' ? item.visitedAt : 0
+      }))
+      .slice(0, MAX_RECENT_CONVERSATIONS)
+  } catch {
+    return []
+  }
+}
+
 export const useChatStore = defineStore('chat', () => {
   const characters = ref<Character[]>([])
   const userCharacters = ref<Character[]>([])
@@ -129,6 +168,80 @@ export const useChatStore = defineStore('chat', () => {
   // 多对话（多存档）相关状态
   const sessions = ref<ChatSessionMeta[]>([])
   const currentSessionId = ref('')
+  // 最近使用过的对话，用于输入区的快捷切换按钮在两个对话间来回切
+  const recentConversations = ref<QuickSwitchConversation[]>(readRecentConversations())
+  const isQuickSwitching = ref(false)
+
+  function persistRecentConversations(list = recentConversations.value) {
+    try {
+      localStorage.setItem(recentConversationsStorageKey, JSON.stringify(list))
+    } catch {
+      // 本地存储不可用时仍保留内存中的最近对话记录
+    }
+  }
+
+  function updateRecentConversationMeta(
+    characterId: string,
+    sessionId: string,
+    patch: Partial<Pick<QuickSwitchConversation, 'characterName' | 'sessionTitle'>>
+  ) {
+    let changed = false
+    const next = recentConversations.value.map(item => {
+      if (item.characterId !== characterId || item.sessionId !== sessionId) return item
+      const updated = {
+        ...item,
+        ...(typeof patch.characterName === 'string' ? { characterName: patch.characterName } : {}),
+        ...(typeof patch.sessionTitle === 'string' ? { sessionTitle: patch.sessionTitle } : {})
+      }
+      if (updated.characterName !== item.characterName || updated.sessionTitle !== item.sessionTitle) {
+        changed = true
+        return updated
+      }
+      return item
+    })
+    if (changed) {
+      recentConversations.value = next
+      persistRecentConversations(next)
+    }
+  }
+
+  function rememberRecentConversation(characterId: string, sessionId: string) {
+    if (!characterId || !sessionId) return
+    const session = sessions.value.find(item => item.id === sessionId)
+    const characterName = currentCharacter.value?.id === characterId
+      ? (currentCharacter.value?.name || '')
+      : (recentConversations.value.find(item => item.characterId === characterId)?.characterName || '')
+    const sessionTitle = session?.title
+      || recentConversations.value.find(item => item.characterId === characterId && item.sessionId === sessionId)?.sessionTitle
+      || ''
+    const entry: QuickSwitchConversation = {
+      characterId,
+      sessionId,
+      characterName,
+      sessionTitle,
+      visitedAt: Date.now()
+    }
+    const next = [
+      entry,
+      ...recentConversations.value.filter(item => item.characterId !== characterId || item.sessionId !== sessionId)
+    ].slice(0, MAX_RECENT_CONVERSATIONS)
+    recentConversations.value = next
+    persistRecentConversations(next)
+  }
+
+  function forgetRecentConversation(characterId: string, sessionId: string) {
+    const next = recentConversations.value.filter(item => item.characterId !== characterId || item.sessionId !== sessionId)
+    if (next.length === recentConversations.value.length) return
+    recentConversations.value = next
+    persistRecentConversations(next)
+  }
+
+  function forgetRecentConversationsForCharacter(characterId: string) {
+    const next = recentConversations.value.filter(item => item.characterId !== characterId)
+    if (next.length === recentConversations.value.length) return
+    recentConversations.value = next
+    persistRecentConversations(next)
+  }
 
   // 分页相关状态
   const PAGE_SIZE = 10
@@ -243,6 +356,51 @@ const globalDefaultModel = ref('')
   function isSessionStreaming(id: string) {
     return backgroundStreams.value.has(sessionKey(currentCharacter.value?.id || '', id))
   }
+  function isConversationStreaming(characterId: string, sessionId: string) {
+    return backgroundStreams.value.has(sessionKey(characterId, sessionId))
+  }
+  function isConversationUnread(characterId: string, sessionId: string) {
+    return unread.value.has(sessionKey(characterId, sessionId))
+  }
+
+  const quickSwitchCandidates = computed<QuickSwitchConversation[]>(() => {
+    const currentId = currentCharacter.value?.id || ''
+    if (!currentId || !currentSessionId.value) return []
+    const currentSession = currentSessionId.value
+    const currentCharacterName = currentCharacter.value?.name || ''
+    const candidates: QuickSwitchConversation[] = []
+    const seen = new Set<string>()
+    const add = (characterId: string, sessionId: string, characterName = '', sessionTitle = '') => {
+      if (!characterId || !sessionId) return
+      if (characterId === currentId && sessionId === currentSession) return
+      const key = sessionKey(characterId, sessionId)
+      if (seen.has(key)) return
+      seen.add(key)
+      candidates.push({ characterId, sessionId, characterName, sessionTitle, visitedAt: 0 })
+    }
+
+    for (const item of recentConversations.value) {
+      add(item.characterId, item.sessionId, item.characterName, item.sessionTitle)
+    }
+
+    // 首次使用尚无最近记录时，优先选当前角色下最近的另一个对话
+    const otherSessions = [...sessions.value]
+      .filter(session => session.id !== currentSession)
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+    for (const session of otherSessions) {
+      add(currentId, session.id, currentCharacterName, session.title || '')
+    }
+
+    // 再回退到其他角色上次打开的对话，升级后无需先手动切换一次即可使用
+    for (const friend of userStore.friendCharacters || []) {
+      const friendId = getCharacterRecordId(friend)
+      if (!friendId || friendId === currentId) continue
+      add(friendId, getActiveChatSessionId(friendId), getCharacterRecordName(friend))
+    }
+    return candidates
+  })
+  const quickSwitchTarget = computed(() => quickSwitchCandidates.value[0] || null)
+
   function isCurrent(ctx: StreamContext) {
     return currentCharacter.value?.id === ctx.characterId && currentSessionId.value === ctx.sessionId
   }
@@ -264,6 +422,7 @@ const globalDefaultModel = ref('')
       if (ctx.characterId === characterId) discardSession(characterId, ctx.sessionId)
     }
     suggestionTasks.discardAll(characterId)
+    forgetRecentConversationsForCharacter(characterId)
     for (const [key, owner] of unread.value) {
       if (owner === characterId) setUnread(characterId, JSON.parse(key)[1], false)
     }
@@ -326,12 +485,14 @@ const globalDefaultModel = ref('')
       const existing = sessions.value.find(s => s.id === targetSession)
       const firstUser = list.find(m => m.role === 'user' && (m.content || '').trim())
       const derivedTitle = firstUser ? (firstUser.content || '').replace(/\s+/g, ' ').trim().slice(0, 30) : ''
+      const title = existing?.title || derivedTitle
       updateSessionMetaInList(targetSession, {
-        title: existing?.title || derivedTitle,
+        title,
         messageCount: list.length,
         preview: buildPreview(list),
         updatedAt: Date.now()
       })
+      if (title) updateRecentConversationMeta(characterId, targetSession, { sessionTitle: title })
     }
   }
 
@@ -370,6 +531,7 @@ const globalDefaultModel = ref('')
       currentWaitTime.value = running.currentWaitTime
       resetPagination()
       setUnread(characterId, sessionId, false)
+      rememberRecentConversation(characterId, sessionId)
       return
     }
     if (!currentSessionId.value) {
@@ -380,6 +542,10 @@ const globalDefaultModel = ref('')
     const detail = await getChatSession(characterId, sessionId)
     if (currentKey.value !== key) return
     setUnread(characterId, sessionId, false)
+    rememberRecentConversation(characterId, sessionId)
+    if (detail?.session.title) {
+      updateRecentConversationMeta(characterId, sessionId, { sessionTitle: detail.session.title })
+    }
     messages.value = normalizeHistory(detail?.messages || [])
     if (messages.value.length === 0) {
       messages.value = makeGreetingMessage()
@@ -740,7 +906,7 @@ const globalDefaultModel = ref('')
     }
   }
 
-  async function selectCharacter(character: Character) {
+  async function selectCharacter(character: Character, targetSessionId?: string) {
     if (isLoading.value) return
     const flatCharacter = flattenCharacter(character)
     const characterId = flatCharacter.role_play?.id || flatCharacter.id
@@ -777,6 +943,10 @@ const globalDefaultModel = ref('')
 
     try {
       await loadSessionsForCharacter(characterId)
+      if (targetSessionId && sessions.value.some(session => session.id === targetSessionId)) {
+        currentSessionId.value = targetSessionId
+        if (characterId) setActiveChatSessionId(characterId, targetSessionId)
+      }
       await reloadMessagesFromSession(characterId)
       applySessionModelBinding(currentSessionId.value)
     } finally {
@@ -812,6 +982,63 @@ const globalDefaultModel = ref('')
       isLoading.value = false
     }
     return true
+  }
+
+  async function switchToConversation(characterId: string, sessionId: string): Promise<boolean> {
+    if (!characterId || !sessionId || isLoading.value) return false
+
+    if (currentCharacter.value?.id === characterId) {
+      if (currentSessionId.value === sessionId) return true
+      return switchChatSession(sessionId)
+    }
+
+    const availableCharacters: any[] = [
+      ...(userStore.friendCharacters || []),
+      ...localCharacters.value,
+      ...characters.value,
+      ...userCharacters.value,
+      ...sharedCharacters.value
+    ]
+    let character: any = availableCharacters.find(item => getCharacterRecordId(item) === characterId)
+    if (!character) character = await getLocalFriend(characterId)
+    if (!character) return false
+
+    // 目标会话可能已删除；先确认存在，避免切到该角色的默认会话
+    const targetSessions = await getChatSessions(characterId)
+    if (!targetSessions.some(session => session.id === sessionId)) return false
+
+    persistSessionModelBinding()
+    await selectCharacter(character, sessionId)
+    return currentCharacter.value?.id === characterId && currentSessionId.value === sessionId
+  }
+
+  /** 切到最近使用过的另一个对话（通常用于两个对话之间来回切） */
+  async function switchToQuickConversation(): Promise<boolean> {
+    if (isQuickSwitching.value || isLoading.value) return false
+    const candidates = [...quickSwitchCandidates.value]
+    if (!candidates.length) return false
+
+    isQuickSwitching.value = true
+    try {
+      for (const target of candidates) {
+        const switched = await switchToConversation(target.characterId, target.sessionId)
+        if (switched) return true
+        if (currentCharacter.value?.id === target.characterId && currentSessionId.value === target.sessionId) return true
+        forgetRecentConversation(target.characterId, target.sessionId)
+        if (target.characterId !== currentCharacter.value?.id
+          && getActiveChatSessionId(target.characterId) === target.sessionId) {
+          setActiveChatSessionId(target.characterId, '')
+        }
+      }
+      error.value = i18n.global.t('chat.quickSwitchFailed')
+      return false
+    } catch (e: any) {
+      console.error('Failed to switch conversation:', e)
+      error.value = e?.message || i18n.global.t('chat.quickSwitchFailed')
+      return false
+    } finally {
+      isQuickSwitching.value = false
+    }
   }
 
   /** 新建一个对话 */
@@ -896,6 +1123,7 @@ const globalDefaultModel = ref('')
     if (!sessionId || !title.trim()) return false
     await renameChatSession(characterId, sessionId, title.trim())
     updateSessionMetaInList(sessionId, { title: title.trim() })
+    if (characterId) updateRecentConversationMeta(characterId, sessionId, { sessionTitle: title.trim() })
     return true
   }
 
@@ -911,6 +1139,7 @@ const globalDefaultModel = ref('')
     const wasActive = currentSessionId.value === sessionId
     const remaining = await deleteChatSession(characterId, sessionId)
     discardSession(characterId, sessionId)
+    if (characterId) forgetRecentConversation(characterId, sessionId)
     if (currentCharacter.value?.id !== characterId) return true
     if (!wasActive) {
       sessions.value = sessions.value.filter(s => s.id !== sessionId)
@@ -1439,6 +1668,10 @@ const globalDefaultModel = ref('')
     currentSessionId,
     currentSession,
     switchChatSession,
+    recentConversations,
+    quickSwitchTarget,
+    isQuickSwitching,
+    switchToQuickConversation,
     createNewChatSession,
     duplicateChatSessionById,
     branchChatSessionFromMessage,
@@ -1490,6 +1723,8 @@ const globalDefaultModel = ref('')
     cancelAllSuggestions: () => suggestionTasks.discardAll(),
     hasPendingSuggestions: suggestionTasks.pending,
     isSessionStreaming,
+    isConversationStreaming,
+    isConversationUnread,
     hasUnreadSession,
     hasUnreadCharacter,
     saveScrollPosition,

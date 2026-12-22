@@ -135,6 +135,13 @@ export interface ChatMessages {
   suggestions: string
   refreshSuggestions: string
   autoFetchSuggestions: string
+  quickSwitch: string
+  quickSwitchTo: string
+  quickSwitchUnavailable: string
+  quickSwitchFailed: string
+  autoSwitchAfterSend: string
+  autoSwitchAfterSendHint: string
+  newReply: string
   parseCachedUserCharactersFailed: string
   loadOriginalCharacterFailed: string
   updateToServerSuccess: string

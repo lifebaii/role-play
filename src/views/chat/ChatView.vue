@@ -129,7 +129,7 @@
 
         <div
           v-if="showMenuDropdown"
-          class="absolute right-2 sm:right-4 w-48 sm:w-52 menu-dropdown rounded-2xl shadow-xl shadow-[var(--theme-shadow)] border border-theme-border py-2 z-50"
+          class="absolute right-2 sm:right-4 w-56 sm:w-60 menu-dropdown rounded-2xl shadow-xl shadow-[var(--theme-shadow)] border border-theme-border py-2 z-50"
           @click="showMenuDropdown = false"
         >
           <button
@@ -151,6 +151,29 @@
             <div class="ml-auto flex items-center">
               <div class="w-10 h-5 rounded-full relative" :class="showSuggestionButton ? 'bg-[var(--theme-success)]' : 'bg-[var(--theme-card-hover)]'">
                 <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full shadow-md transition-transform" :class="{ 'translate-x-5': showSuggestionButton }"></div>
+              </div>
+            </div>
+          </button>
+          <button
+            role="switch"
+            :aria-checked="autoSwitchAfterSend"
+            :title="t('chat.autoSwitchAfterSendHint')"
+            @click.stop="toggleAutoSwitchAfterSend"
+            class="w-full px-4 py-2.5 text-left text-sm menu-dropdown-item flex items-center gap-3 transition-all"
+          >
+            <div :class="autoSwitchAfterSend
+              ? 'w-7 h-7 rounded-lg bg-gradient-to-r from-[var(--theme-primary)] to-[var(--theme-secondary)] flex items-center justify-center text-white shadow-lg shadow-[var(--theme-primary)]/25'
+              : 'w-7 h-7 rounded-lg bg-[var(--theme-card-hover)] flex items-center justify-center text-theme-text-secondary'">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7h13l-3-3m3 3-3 3M20 17H7l3-3m-3 3 3 3" />
+              </svg>
+            </div>
+            <span :class="autoSwitchAfterSend ? 'text-theme-text-primary' : 'text-theme-text-secondary'">
+              {{ t('chat.autoSwitchAfterSend') }}
+            </span>
+            <div class="ml-auto flex items-center">
+              <div class="w-10 h-5 rounded-full relative" :class="autoSwitchAfterSend ? 'bg-[var(--theme-success)]' : 'bg-[var(--theme-card-hover)]'">
+                <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full shadow-md transition-transform" :class="{ 'translate-x-5': autoSwitchAfterSend }"></div>
               </div>
             </div>
           </button>
@@ -312,11 +335,16 @@
         />
 
         <ChatInput
+          :key="`${chatStore.currentCharacter?.id || ''}:${chatStore.currentSessionId}`"
           :is-streaming="chatStore.isStreaming"
           :show-suggestions="chatStore.showSuggestions"
           :suggestions="chatStore.suggestions"
           :is-generating-suggestions="showSuggestionButton && chatStore.isGeneratingSuggestions"
           :show-suggestion-button="showSuggestionButton"
+          :quick-switch-label="quickSwitchLabel"
+          :quick-switch-disabled="quickSwitchDisabled"
+          :quick-switch-unread="quickSwitchTargetUnread"
+          :quick-switch-replying="quickSwitchTargetReplying"
           @focus="showMenuDropdown = false"
           :current-model="currentPickerModel"
           :model-options="modelPickerOptions"
@@ -331,6 +359,7 @@
           @toggle-suggestions="handleToggleSuggestions"
           @refresh-suggestions="fetchSuggestions({ autoShow: true, force: true })"
           @send-suggestion="sendSuggestion"
+          @quick-switch="handleQuickSwitch"
         />
       </template>
     </div>
@@ -1121,7 +1150,44 @@ const messages = computed(() => chatStore.displayedMessages)
 const editingIndex = ref(-1)
   const editContent = ref('')
 const showSuggestionButton = ref(localStorage.getItem(suggestionButtonKey) !== 'false')
+const autoSwitchAfterSendKey = 'role_play_auto_switch_after_send'
+const autoSwitchAfterSend = ref(localStorage.getItem(autoSwitchAfterSendKey) === 'true')
   const isLoadingMore = ref(false)
+
+const quickSwitchTarget = computed(() => chatStore.quickSwitchTarget)
+const quickSwitchTargetUnread = computed(() => {
+  const target = quickSwitchTarget.value
+  return !!target && chatStore.isConversationUnread(target.characterId, target.sessionId)
+})
+const quickSwitchTargetReplying = computed(() => {
+  const target = quickSwitchTarget.value
+  return !!target && chatStore.isConversationStreaming(target.characterId, target.sessionId)
+})
+const quickSwitchLabel = computed(() => {
+  const target = quickSwitchTarget.value
+  if (!target) return t('chat.quickSwitchUnavailable')
+  const sameCharacter = target.characterId === chatStore.currentCharacter?.id
+  const name = sameCharacter
+    ? (target.sessionTitle || t('chat.sessions.untitled'))
+    : (target.characterName || t('chat.unknownCharacter'))
+  let label = t('chat.quickSwitchTo', { name })
+  if (quickSwitchTargetUnread.value) label += ` · ${t('chat.newReply')}`
+  else if (quickSwitchTargetReplying.value) label += ` · ${t('chat.replying')}`
+  return label
+})
+const quickSwitchDisabled = computed(() =>
+  !quickSwitchTarget.value || chatStore.isLoading || chatStore.isQuickSwitching || isSessionBusy.value
+)
+
+function toggleAutoSwitchAfterSend() {
+  autoSwitchAfterSend.value = !autoSwitchAfterSend.value
+  localStorage.setItem(autoSwitchAfterSendKey, String(autoSwitchAfterSend.value))
+}
+
+async function handleQuickSwitch() {
+  showMenuDropdown.value = false
+  await chatStore.switchToQuickConversation()
+}
 
 const toastMessage = ref('')
 const toastType = ref<'success' | 'error'>('success')
@@ -1545,8 +1611,11 @@ async function sendSuggestion(suggestion: string) {
     return
   }
   
-  await chatStore.sendMessage(suggestion)
+  const success = await chatStore.sendMessage(suggestion)
   chatStore.showSuggestions = false
+  if (success && autoSwitchAfterSend.value) {
+    await chatStore.switchToQuickConversation()
+  }
 }
 
 async function handleSubmit(text: string, clearInput: () => void) {
@@ -1559,7 +1628,12 @@ async function handleSubmit(text: string, clearInput: () => void) {
   }
   
   const success = await chatStore.sendMessage(text)
-  if (success) clearInput()
+  if (success) {
+    clearInput()
+    if (autoSwitchAfterSend.value) {
+      await chatStore.switchToQuickConversation()
+    }
+  }
 }
 
 async function saveUserName() {

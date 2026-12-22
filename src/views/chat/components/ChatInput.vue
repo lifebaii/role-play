@@ -1,7 +1,7 @@
 <template>
   <div class="absolute bottom-0 w-full z-20 p-2 sm:p-4 chat-input-area">
     <div class="max-w-4xl mx-auto">
-      <form @submit.prevent="handleSubmit" class="flex items-center gap-2 sm:gap-3">
+      <form @submit.prevent="handleSubmit" class="flex items-center gap-1.5 sm:gap-3">
         <ModelPickerChip
           v-if="!isStreaming"
           :current-model="currentModel"
@@ -37,6 +37,46 @@
           </button>
         </div>
         <button
+          v-if="showSuggestionButton && !isStreaming"
+          type="button"
+          @click="handleSuggestionButtonClick"
+          class="rounded-2xl flex-shrink-0 font-semibold flex items-center justify-center gap-2 transition-all duration-200 btn-fixed"
+          :class="isGeneratingSuggestions ? 'chat-btn-stop' : (suggestions.length > 0 ? 'chat-btn-success' : 'chat-btn')"
+          :aria-label="isGeneratingSuggestions ? t('chat.stop') : t('chat.suggestions')"
+          :aria-expanded="showSuggestions"
+          :title="getSuggestionButtonTitle"
+        >
+          <div v-if="isGeneratingSuggestions" class="w-5 h-5 flex items-center justify-center">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 6h12v12H6z"/>
+            </svg>
+          </div>
+          <svg v-else class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 1 1-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"/>
+          </svg>
+        </button>
+
+        <button
+          type="button"
+          data-quick-switch
+          @click="$emit('quickSwitch')"
+          :disabled="quickSwitchDisabled"
+          :aria-label="quickSwitchLabel || t('chat.quickSwitch')"
+          :title="quickSwitchLabel || t('chat.quickSwitch')"
+          class="chat-btn rounded-2xl flex-shrink-0 font-semibold relative flex items-center justify-center transition-all duration-200 btn-fixed"
+        >
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7h13l-3-3m3 3-3 3M20 17H7l3-3m-3 3 3 3" />
+          </svg>
+          <span
+            v-if="quickSwitchUnread || quickSwitchReplying"
+            class="absolute right-1.5 top-1.5 h-2 w-2 rounded-full border border-white/80 dark:border-black/40"
+            :class="quickSwitchUnread ? 'bg-red-500' : 'bg-[var(--theme-success)] animate-pulse'"
+            aria-hidden="true"
+          ></span>
+        </button>
+
+        <button
           v-if="isStreaming"
           type="button"
           @click="$emit('stop')"
@@ -48,26 +88,6 @@
           </svg>
         </button>
         <template v-else>
-          <button
-            v-if="showSuggestionButton"
-            type="button"
-            @click="handleSuggestionButtonClick"
-            class="rounded-2xl flex-shrink-0 font-semibold flex items-center justify-center gap-2 transition-all duration-200 btn-fixed"
-            :class="isGeneratingSuggestions ? 'chat-btn-stop' : (suggestions.length > 0 ? 'chat-btn-success' : 'chat-btn')"
-            :aria-label="isGeneratingSuggestions ? t('chat.stop') : t('chat.suggestions')"
-            :aria-expanded="showSuggestions"
-            :title="getSuggestionButtonTitle"
-          >
-            <div v-if="isGeneratingSuggestions" class="w-5 h-5 flex items-center justify-center">
-              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 6h12v12H6z"/>
-              </svg>
-            </div>
-            <svg v-else class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 1 1-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"/>
-            </svg>
-          </button>
-
           <button
             v-if="!inputText.trim()"
             type="button"
@@ -97,7 +117,7 @@ import { ref, computed } from 'vue'
 import { useI18n } from '@/composables/useI18n'
 import ModelPickerChip, { type ModelPickerOption } from './ModelPickerChip.vue'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   isStreaming: boolean
   showSuggestions: boolean
   suggestions: string[]
@@ -107,7 +127,20 @@ const props = defineProps<{
   modelOptions?: ModelPickerOption[]
   activeConfigId?: string
   activeConfigName?: string
-}>()
+  quickSwitchLabel?: string
+  quickSwitchDisabled?: boolean
+  quickSwitchUnread?: boolean
+  quickSwitchReplying?: boolean
+}>(), {
+  currentModel: '',
+  modelOptions: () => [],
+  activeConfigId: '',
+  activeConfigName: '',
+  quickSwitchLabel: '',
+  quickSwitchDisabled: false,
+  quickSwitchUnread: false,
+  quickSwitchReplying: false,
+})
 
 const emit = defineEmits<{
   (e: 'focus'): void
@@ -120,6 +153,7 @@ const emit = defineEmits<{
   (e: 'sendSuggestion', suggestion: string): void
   (e: 'selectModel', option: ModelPickerOption): void
   (e: 'manageModel'): void
+  (e: 'quickSwitch'): void
 }>()
 
 const inputText = ref('')
