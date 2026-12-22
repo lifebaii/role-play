@@ -750,6 +750,7 @@ import type { Character } from '@/types'
 import type { CompiledRegexScript } from '@/composables/useChat'
 import { compileRegexScripts } from '@/utils/regexUtils'
 import { userApi } from '@/api'
+import { eventBus } from '@/utils/eventBus'
 
 import ChatSidebar from './components/ChatSidebar.vue'
 import ChatMessages from './components/ChatMessages.vue'
@@ -1047,6 +1048,13 @@ async function onImportCharacter(files: File[], onSuccess?: () => void) {
 async function handleFriendCharactersUpdated(characters: any[]) {
   // 角色列表已经通过 localFriendStorage 更新，这里不需要额外处理
   // 保持 friendCharacters 的响应性即可
+}
+
+function handleFriendDataUpdated(friend: any) {
+  const id = friend?.role_play?.id || friend?.id
+  const currentId = chatStore.currentCharacter?.role_play?.id || chatStore.currentCharacter?.id
+  if (!id || id !== currentId) return
+  void chatStore.selectCharacter(friend)
 }
 
 async function handleViewCharacterWithErrorHandling(character: any) {
@@ -1827,6 +1835,7 @@ onMounted(async () => {
   document.addEventListener('visibilitychange', refreshImportedCards)
   document.addEventListener('pointerdown', handleToastOutsidePointer, true)
   document.addEventListener('keydown', handleToastEscape)
+  eventBus.on('friend-data-updated', handleFriendDataUpdated)
   const urlParams = new URLSearchParams(window.location.search)
   const tokenFromUrl = urlParams.get('token')
   const isNewFromUrl = urlParams.get('is_new') === 'true'
@@ -1886,6 +1895,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  eventBus.off('friend-data-updated', handleFriendDataUpdated)
   window.removeEventListener('storage', handleImportStorage)
   window.removeEventListener('pageshow', refreshImportedCards)
   document.removeEventListener('visibilitychange', refreshImportedCards)

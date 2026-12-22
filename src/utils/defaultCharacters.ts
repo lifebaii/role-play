@@ -1,5 +1,6 @@
 import { addOnlineFriend, getLocalFriend, isLocalFriend, updateLocalFriendData, type LocalFriend } from './localFriendStorage'
 import { bundledCharacters } from '../bundledCharacters'
+import { getChatSession, getChatSessions, saveChatHistory } from '@/utils/db'
 
 const INITIALIZED_KEY = 'role_play_default_characters_v1_initialized'
 const BUNDLED_DEFAULTS_VERSION_KEY = 'role_play_bundled_characters_version'
@@ -48,6 +49,19 @@ async function fetchBundledCard(json: string, signal: AbortSignal): Promise<any>
   const data = card?.data || card
   if (!data?.name) throw new Error(`默认角色缺少名称：${json}`)
   return { card, data }
+}
+
+// 只更新还没开始聊天的空会话开场白；已经产生对话的存档不改写。
+async function refreshUntouchedGreeting(characterId: string, oldGreeting: string, newGreeting: string) {
+  if (!oldGreeting || !newGreeting || oldGreeting === newGreeting) return
+  const sessions = await getChatSessions(characterId)
+  for (const session of sessions) {
+    const detail = await getChatSession(characterId, session.id)
+    if (!detail || detail.messages.length !== 1) continue
+    const message = detail.messages[0]
+    if (message.role !== 'assistant' || message.content !== oldGreeting) continue
+    await saveChatHistory(characterId, [{ ...message, content: newGreeting }], session.id)
+  }
 }
 
 export async function initializeDefaultCharacters(onAdded: (friend: LocalFriend) => void): Promise<void> {
@@ -110,6 +124,7 @@ export async function initializeDefaultCharacters(onAdded: (friend: LocalFriend)
       const { data } = await fetchBundledCard(character.json, controller.signal)
       const updatedData = { ...data, avatar: currentData.avatar || data.avatar || '' }
       const updated = await updateLocalFriendData(id, updatedData)
+      await refreshUntouchedGreeting(id, currentData.first_mes || '', data.first_mes || '')
       if (updated) onAdded(updated)
       rememberBundledFingerprint(character, data)
     } finally {

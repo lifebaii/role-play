@@ -91,6 +91,7 @@ export const useUserStore = defineStore('user', () => {
           friendCharacters.value = sortFriendsByMeta([friend, ...friendCharacters.value]);
         } else {
           friendCharacters.value[index] = friend;
+          eventBus.emit('friend-data-updated', friend);
         }
       });
     } catch (error) {
