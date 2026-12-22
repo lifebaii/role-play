@@ -1,9 +1,11 @@
-import { addOnlineFriend, isLocalFriend, type LocalFriend } from './localFriendStorage'
+import { addOnlineFriend, getLocalFriend, isLocalFriend, updateLocalFriendData, type LocalFriend } from './localFriendStorage'
 import { bundledCharacters } from '../bundledCharacters'
 
 const INITIALIZED_KEY = 'role_play_default_characters_v1_initialized'
 const BUNDLED_DEFAULTS_VERSION_KEY = 'role_play_bundled_characters_version'
 const BUNDLED_DEFAULTS_VERSION = Math.max(...bundledCharacters.map(character => character.since))
+const BUNDLED_CARD_REVISION_PREFIX = 'role_play_bundled_card_revision:'
+const BUNDLED_CARD_HASH_PREFIX = 'role_play_bundled_card_hash:'
 
 function resolvePublicAsset(path: string) {
   return new URL(path, document.baseURI).toString()
@@ -24,6 +26,30 @@ async function fetchRequired(url: string, signal: AbortSignal) {
   return response
 }
 
+function bundledContentHash(characterData: any): string {
+  const { avatar: _avatar, ...content } = characterData || {}
+  const text = JSON.stringify(content)
+  let hash = 2166136261 >>> 0
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i)
+    hash = Math.imul(hash, 16777619) >>> 0
+  }
+  return `${hash.toString(16).padStart(8, '0')}-${text.length}`
+}
+
+function rememberBundledFingerprint(character: { id: string; revision?: number }, content: any) {
+  if (character.revision === undefined) return
+  localStorage.setItem(`${BUNDLED_CARD_REVISION_PREFIX}${character.id}`, String(character.revision))
+  localStorage.setItem(`${BUNDLED_CARD_HASH_PREFIX}${character.id}`, bundledContentHash(content))
+}
+
+async function fetchBundledCard(json: string, signal: AbortSignal): Promise<any> {
+  const card = await fetchRequired(resolvePublicAsset(json), signal).then(r => r.json())
+  const data = card?.data || card
+  if (!data?.name) throw new Error(`默认角色缺少名称：${json}`)
+  return { card, data }
+}
+
 export async function initializeDefaultCharacters(onAdded: (friend: LocalFriend) => void): Promise<void> {
   const initialized = localStorage.getItem(INITIALIZED_KEY) === 'true'
   // 旧版本只记录了总初始化标记；升级时把它视为第 1 版，避免重新添加旧默认角色。
@@ -31,10 +57,16 @@ export async function initializeDefaultCharacters(onAdded: (friend: LocalFriend)
     ? Math.max(1, Number(localStorage.getItem(BUNDLED_DEFAULTS_VERSION_KEY)) || 1)
     : 0
   const pendingCharacters = bundledCharacters.filter(character => !initialized || character.since > installedVersion)
-  if (!pendingCharacters.length) return
+  const pendingIds = new Set(pendingCharacters.map(character => character.id))
+  const updateCharacters = bundledCharacters.filter(character =>
+    character.revision !== undefined
+    && !pendingIds.has(character.id)
+    && Number(localStorage.getItem(`${BUNDLED_CARD_REVISION_PREFIX}${character.id}`) || 0) < character.revision
+  )
+  if (!pendingCharacters.length && !updateCharacters.length) return
 
   // 单独记录进度：一次下载失败不影响其他角色，也不重新添加用户已删除的角色。
-  const results = await Promise.allSettled(pendingCharacters.map(async character => {
+  const installs = pendingCharacters.map(async character => {
     const key = `${INITIALIZED_KEY}:${character.id}`
     if (localStorage.getItem(key)) return
     if (!await isLocalFriend(character.id)) {
@@ -42,21 +74,51 @@ export async function initializeDefaultCharacters(onAdded: (friend: LocalFriend)
       const timeout = window.setTimeout(() => controller.abort(), 15000)
       const image = import.meta.env.PROD ? `avatars/${character.id}.webp` : character.image
       try {
-        const [card, avatar] = await Promise.all([
-          fetchRequired(resolvePublicAsset(character.json), controller.signal).then(r => r.json()),
+        const [{ card, data }, avatar] = await Promise.all([
+          fetchBundledCard(character.json, controller.signal),
           fetchRequired(resolvePublicAsset(image), controller.signal).then(r => r.blob()).then(blobToDataUrl),
         ])
-        const data = card?.data || card
-        if (!data?.name) throw new Error(`默认角色缺少名称：${character.json}`)
         const friend = await addOnlineFriend({ ...card, data: { ...data, avatar } }, character.id, 'import')
         onAdded(friend)
+        rememberBundledFingerprint(character, data)
       } finally {
         clearTimeout(timeout)
         controller.abort()
       }
     }
     localStorage.setItem(key, 'true')
-  }))
+  })
+
+  const updates = updateCharacters.map(async character => {
+    const id = character.id
+    const current = await getLocalFriend(id)
+    if (!current) return
+    const currentData = current.data || current
+    const currentHash = bundledContentHash(currentData)
+    const lastHash = localStorage.getItem(`${BUNDLED_CARD_HASH_PREFIX}${id}`)
+    const matchesBundled = lastHash
+      ? currentHash === lastHash
+      : (character.legacyHashes || []).includes(currentHash)
+    if (!matchesBundled) {
+      // 用户改过这张卡，不用内置版本覆盖；只记下当前修订，避免反复检查。
+      localStorage.setItem(`${BUNDLED_CARD_REVISION_PREFIX}${id}`, String(character.revision))
+      return
+    }
+    const controller = new AbortController()
+    const timeout = window.setTimeout(() => controller.abort(), 15000)
+    try {
+      const { data } = await fetchBundledCard(character.json, controller.signal)
+      const updatedData = { ...data, avatar: currentData.avatar || data.avatar || '' }
+      const updated = await updateLocalFriendData(id, updatedData)
+      if (updated) onAdded(updated)
+      rememberBundledFingerprint(character, data)
+    } finally {
+      clearTimeout(timeout)
+      controller.abort()
+    }
+  })
+
+  const results = await Promise.allSettled([...installs, ...updates])
   const failed = results.find(result => result.status === 'rejected')
   if (failed?.status === 'rejected') throw failed.reason
   if (!initialized) localStorage.setItem(INITIALIZED_KEY, 'true')

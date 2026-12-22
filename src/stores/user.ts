@@ -86,8 +86,11 @@ export const useUserStore = defineStore('user', () => {
       await initialFriends;
       await initializeDefaultCharacters(friend => {
         const id = friend.role_play?.id || friend.id;
-        if (!friendCharacters.value.some(item => (item.role_play?.id || item.id) === id)) {
+        const index = friendCharacters.value.findIndex(item => (item.role_play?.id || item.id) === id);
+        if (index === -1) {
           friendCharacters.value = sortFriendsByMeta([friend, ...friendCharacters.value]);
+        } else {
+          friendCharacters.value[index] = friend;
         }
       });
     } catch (error) {
