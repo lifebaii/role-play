@@ -7,6 +7,7 @@ const BUNDLED_DEFAULTS_VERSION_KEY = 'role_play_bundled_characters_version'
 const BUNDLED_DEFAULTS_VERSION = Math.max(...bundledCharacters.map(character => character.since))
 const BUNDLED_CARD_REVISION_PREFIX = 'role_play_bundled_card_revision:'
 const BUNDLED_CARD_HASH_PREFIX = 'role_play_bundled_card_hash:'
+const BUNDLED_CARD_BACKUP_PREFIX = 'role_play_bundled_card_backup:'
 
 function resolvePublicAsset(path: string) {
   return new URL(path, document.baseURI).toString()
@@ -44,6 +45,17 @@ function rememberBundledFingerprint(character: { id: string; revision?: number }
   localStorage.setItem(`${BUNDLED_CARD_HASH_PREFIX}${character.id}`, bundledContentHash(content))
 }
 
+function matchesLegacyRepair(character: { legacyRepairs?: readonly { requiredRegexNames: readonly string[]; requiredFirstMesSnippets: readonly string[] }[] }, content: any): boolean {
+  if (!character.legacyRepairs?.length) return false
+  const scripts = content?.extensions?.regex_scripts || []
+  const scriptNames = scripts.map((script: any) => script.name || script.scriptName)
+  const firstMes = typeof content?.first_mes === 'string' ? content.first_mes : ''
+  return character.legacyRepairs.some(marker =>
+    marker.requiredRegexNames.every(name => scriptNames.includes(name))
+    && marker.requiredFirstMesSnippets.every(snippet => firstMes.includes(snippet))
+  )
+}
+
 async function fetchBundledCard(json: string, signal: AbortSignal): Promise<any> {
   const card = await fetchRequired(resolvePublicAsset(json), signal).then(r => r.json())
   const data = card?.data || card
@@ -71,11 +83,12 @@ export async function initializeDefaultCharacters(onAdded: (friend: LocalFriend)
     ? Math.max(1, Number(localStorage.getItem(BUNDLED_DEFAULTS_VERSION_KEY)) || 1)
     : 0
   const pendingCharacters = bundledCharacters.filter(character => !initialized || character.since > installedVersion)
-  const pendingIds = new Set(pendingCharacters.map(character => character.id))
   const updateCharacters = bundledCharacters.filter(character =>
     character.revision !== undefined
-    && !pendingIds.has(character.id)
-    && Number(localStorage.getItem(`${BUNDLED_CARD_REVISION_PREFIX}${character.id}`) || 0) < character.revision
+    && (
+      Boolean(character.legacyRepairs?.length)
+      || Number(localStorage.getItem(`${BUNDLED_CARD_REVISION_PREFIX}${character.id}`) || 0) < character.revision
+    )
   )
   if (!pendingCharacters.length && !updateCharacters.length) return
 
@@ -104,19 +117,31 @@ export async function initializeDefaultCharacters(onAdded: (friend: LocalFriend)
   })
 
   const updates = updateCharacters.map(async character => {
+    if (character.revision === undefined) return
+    const targetRevision = character.revision
     const id = character.id
     const current = await getLocalFriend(id)
     if (!current) return
     const currentData = current.data || current
     const currentHash = bundledContentHash(currentData)
     const lastHash = localStorage.getItem(`${BUNDLED_CARD_HASH_PREFIX}${id}`)
-    const matchesBundled = lastHash
+    const legacyRepair = matchesLegacyRepair(character, currentData)
+    const storedRevision = Number(localStorage.getItem(`${BUNDLED_CARD_REVISION_PREFIX}${id}`) || 0)
+    if (!legacyRepair && storedRevision >= targetRevision) return
+    const matchesBundled = legacyRepair || (lastHash
       ? currentHash === lastHash
-      : (character.legacyHashes || []).includes(currentHash)
+      : (character.legacyHashes || []).includes(currentHash))
     if (!matchesBundled) {
       // 用户改过这张卡，不用内置版本覆盖；只记下当前修订，避免反复检查。
-      localStorage.setItem(`${BUNDLED_CARD_REVISION_PREFIX}${id}`, String(character.revision))
+      localStorage.setItem(`${BUNDLED_CARD_REVISION_PREFIX}${id}`, String(targetRevision))
       return
+    }
+    if (legacyRepair) {
+      try {
+        localStorage.setItem(`${BUNDLED_CARD_BACKUP_PREFIX}${id}`, JSON.stringify(currentData))
+      } catch {
+        // 备份失败不阻止升级
+      }
     }
     const controller = new AbortController()
     const timeout = window.setTimeout(() => controller.abort(), 15000)
@@ -124,8 +149,9 @@ export async function initializeDefaultCharacters(onAdded: (friend: LocalFriend)
       const { data } = await fetchBundledCard(character.json, controller.signal)
       const updatedData = { ...data, avatar: currentData.avatar || data.avatar || '' }
       const updated = await updateLocalFriendData(id, updatedData)
+      if (!updated) throw new Error(`更新默认角色失败：${character.json}`)
       await refreshUntouchedGreeting(id, currentData.first_mes || '', data.first_mes || '')
-      if (updated) onAdded(updated)
+      onAdded(updated)
       rememberBundledFingerprint(character, data)
     } finally {
       clearTimeout(timeout)

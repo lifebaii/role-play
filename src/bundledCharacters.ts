@@ -7,6 +7,11 @@ export interface BundledCharacter {
   revision?: number
   /** 没有安装修订标记的旧版本内容指纹（排除用户本地头像）。 */
   legacyHashes?: readonly string[]
+  /** 即使修订标记已被写过，仍可精确识别的旧版默认内容特征。 */
+  legacyRepairs?: readonly {
+    requiredRegexNames: readonly string[]
+    requiredFirstMesSnippets: readonly string[]
+  }[]
 }
 
 export const bundledCharacters: readonly BundledCharacter[] = [
@@ -30,5 +35,11 @@ export const bundledCharacters: readonly BundledCharacter[] = [
     revision: 2,
     // 2026-12-22 首次发布版本的未修改内容指纹：用于老用户升级时自动换成逐人对白配色版本。
     legacyHashes: ['b9c49f46-33775'],
+    legacyRepairs: [
+      {
+        requiredRegexNames: ['对话高亮', '姓名高亮'],
+        requiredFirstMesSnippets: ['\n“哎，到了？”'],
+      },
+    ],
   },
 ]
