@@ -20,13 +20,10 @@ On the first visit, the following characters are imported into the browser's Ind
 |---|---|
 | `v1.96万神的亚狄斯Lite•Preview` | First-generation bundled character |
 | `放开那个女巫` | First-generation bundled character |
-| `春暖江南：清溪春信` | A later "safe edition" card: all characters are adults, family relationships stay within family boundaries, and the tone is slice-of-life/ensemble/restrained romance. It ships with a lorebook, alternate greetings, and 15 regex scripts (immersive container, inner-thought styling, "清溪手札" panel, and dialogue/name coloring for 12 speakers) |
 
 - Default characters load **in the background** after the chat page opens; the sidebar shows a loading note and offers a retry entry on failure. It also retries when the browser comes back online. Why: reading local sessions first makes startup faster, and a slow or offline network no longer blocks the whole page.
 - Bundled characters are auto-installed **only once**. If you delete one, refreshing will not bring it back; clearing site data resets the first-run initialization. Why: removed defaults should not keep reappearing.
 - Bundled cards are managed by **version (`since`) + revision (`revision`)**: new users receive newly added characters; existing users only upgrade bundled cards they have **not modified themselves**. Modified cards are never overwritten (the revision is simply recorded so the check is not repeated), and the user's local avatar is preserved.
-- Revision 2 of `清溪春信` upgrades the early single-color dialogue highlighting to **per-speaker coloring**. Why: a single highlight color makes ensemble dialogue hard to follow; coloring each speaker's lines makes attribution obvious at a glance.
-- For users who installed the old v1.0 card, a precise legacy signature (old regex names + old opening snippet) triggers a one-time forced repair even if the revision marker was already written; the old card is backed up to localStorage before repair. Why: some v1.0 users had already missed the normal revision upgrade, so checking only revision or hash would skip them.
 - During a card update, only **untouched sessions** have their opening greeting rewritten (a session containing a single assistant message equal to the old greeting). Existing conversations are not modified. If the updated card is the character currently open, the chat is refreshed.
 
 ### Create, edit, delete
@@ -83,7 +80,6 @@ Each character can have many independent conversations:
 - `{{user}}` is replaced with the name you set in "What should characters call you in the story?".
 - **Interactive HTML character cards**: messages containing a full HTML document, HTML code blocks, or complex scripted HTML render inside a sandboxed iframe whose height is measured automatically. The iframe allows scripts, forms, popups, etc. so interactive card widgets work, while `sandbox` isolates it from the parent page. Elements with `data-slash` can call the host's `triggerSlash` to send a message.
 - **Regex scripts** run in the rendering layer: character-card scripts followed by global/user scripts, in order. During streaming, rendering is throttled to 1 second and a full pass runs after completion. Editing scripts or toggling them changes the render-cache hash so caches are invalidated. Why: the old cache key referenced nonexistent fields, so edited scripts did not update existing messages.
-- **Per-speaker coloring** is a regex-script feature of the bundled `清溪春信` card (e.g. "对白·林婉", "对白·林海"), not a hard-coded generic app feature; other cards can implement their own styles with the same kind of regex scripts.
 
 ### Background replies, unread markers, and quick switching
 
@@ -258,8 +254,6 @@ Vue 3 · TypeScript · Vite 5 · Tailwind CSS · Pinia · Vue Router (Hash) · I
 | Blank model configs | New configs have no preset service; unused old LongCat presets are cleared while keeping config IDs/session links | Old public presets looked like a working service but failed without a key; keeping IDs preserves existing bindings |
 | API URL normalization | Bare domains get `https://`; only root paths get `/v1`; custom paths preserved | Fewer invalid addresses for beginners while supporting relay gateway prefixes |
 | Local dev proxy | Dev-only same-origin `/local-llm` → `127.0.0.1:3425` | Direct browser calls to a local model gateway are often blocked by CORS |
-| Bundled card coloring and auto-update | Qingxi revision 2 colors dialogue per speaker; unmodified installed cards auto-upgrade, keep avatar, refresh only untouched greetings, and refresh the open chat | Ensemble dialogue needs speaker distinction; updates must not overwrite user edits or existing stories |
-| Forced v1.0 repair | Detect old default card by legacy signature, back up, then repair | Some early users missed the normal revision upgrade |
 | Android card import | Native single-file control on Android/MIUI; browser-import entry for standalone PWA with cross-window refresh | Those environments lack multi-file selection and reliable scripted file-manager activation; a normal tab import is more robust |
 | Android IME adaptation | Track `visualViewport`/virtual-keyboard geometry, overlays fallback reservation with auto-revoke, input dropdown to dismiss keyboard | Inconsistent IME reporting caused covered inputs or leftover blank space after dismissal |
 | Offline and updates | Local sessions restored first, bundled downloads load in background with retry; Service Worker updates confirmed manually | Fast offline entry to chats; updates must not interrupt editing |
