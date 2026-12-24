@@ -8,7 +8,7 @@ Role-Play is a **frontend-only**, SillyTavern-style role-play chat application b
 
 Live demo: **https://lifebaii.github.io/role-play/**
 
-> This document describes the features that are **actually available today**, and explains *why* key behaviors and changes exist. See [Recent improvements and rationale](#recent-improvements-and-rationale) and [Known limits](#known-limits-and-notes) at the end.
+> This document describes the features that are **actually available today**, and explains *why* key behaviors and changes exist. See [Recent improvements and rationale](#recent-improvements-and-rationale) and [Known limits](#known-limits-and-notes) at the end. For architecture, data flow, and a change guide aimed at developers, see [ARCHITECTURE.md](ARCHITECTURE.md) (Chinese).
 
 ## Characters and character cards
 
