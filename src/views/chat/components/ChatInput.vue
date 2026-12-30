@@ -8,6 +8,7 @@
           :model-options="modelOptions"
           :active-config-id="activeConfigId"
           :active-config-name="activeConfigName"
+          :current-config="currentConfig"
           @select="$emit('selectModel', $event)"
           @manage="$emit('manageModel')"
         />
@@ -129,6 +130,12 @@ const props = withDefaults(defineProps<{
   modelOptions?: ModelPickerOption[]
   activeConfigId?: string
   activeConfigName?: string
+  currentConfig?: {
+    provider: string
+    api_url: string
+    api_key: string
+    default_model: string
+  } | null
   quickSwitchLabel?: string
   quickSwitchDisabled?: boolean
   quickSwitchUnread?: boolean
@@ -139,6 +146,7 @@ const props = withDefaults(defineProps<{
   modelOptions: () => [],
   activeConfigId: '',
   activeConfigName: '',
+  currentConfig: null,
   quickSwitchLabel: '',
   quickSwitchDisabled: false,
   quickSwitchUnread: false,

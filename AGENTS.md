@@ -33,7 +33,7 @@ npm run preview     # 预览构建，通常 http://localhost:4173/role-play/#/ch
 npm run typecheck   # vue-tsc --noEmit；见下方“类型检查现状”
 ```
 
-- **类型检查现状**：`npm run typecheck` 目前有约 376 个历史类型错误（截至 2026-12-24），集中在 `src/stores/chat.ts`、`src/api/index.ts`、`src/views/admin/*` 等，`npm run build` 并不运行 vue-tsc。不要声称 typecheck 通过；改完代码应对比该基线，确认**没有新增**类型错误。不要顺手大规模修复无关历史类型错误。
+- **类型检查现状**：`npm run typecheck` 目前有约 373 个历史类型错误（截至 2026-12-30 复查），集中在 `src/stores/chat.ts`、`src/api/index.ts`、`src/views/admin/*` 等，`npm run build` 并不运行 vue-tsc。不要声称 typecheck 通过；改完代码应对比该基线，确认**没有新增**类型错误。不要顺手大规模修复无关历史类型错误。
 - 项目**没有**单元测试脚本。改动后至少运行 `npm run build`，并对涉及的界面行为做手动/浏览器验证（或明确说明未验证的部分）。
 - 开发模式不注册 Service Worker；PWA / 离线缓存只在 `npm run build` 的生产产物中生效。
 
@@ -99,7 +99,7 @@ vite.config.ts             base、PWA、开发代理、内置角色移动头像�
 - **大文件**：`src/views/chat/ChatView.vue`（约 2000 行）、`src/stores/chat.ts`（约 1770 行）、`src/utils/localFriendStorage.ts`（约 1400 行）很大。改动前先定位相关段落与 store 方法，避免重复定义状态/函数；小改动不要顺手重构（用户未要求不拆大文件）。
 - **角色卡与内置角色**：改内置卡 JSON 会改变内容指纹/更新判断，需理解 `defaultCharacters.ts` 与 `bundledCharacters.ts` 的 `since`/`revision`/`legacyHashes`/`legacyRepairs` 逻辑；不要随意改内置角色清单或覆盖用户修改。
 - **删除角色**：本地删除走 `removeLocalFriend`，目前不会清理该角色的会话索引/消息（旧 UI 提示文案仍称会一并删除）；处理相关需求时注意此数据一致性现状。
-- **已存在但未接入/受限的能力**（不要按“以为存在”去用）：世界书触发筛选、正则 `promptOnly` 对 Prompt 的作用、`minDepth/maxDepth`、整站一键备份 UI（`dataTransferService` 未被界面调用）、历史长度截断、tokenCounter 的截断函数、`modelConfig.testConfig` 未在界面使用。UI locale 文案中存在旧后端/未启用功能的 key，**不要仅凭 locale 或组件存在就断定功能可达**。
+- **已存在但未接入/受限的能力**（不要按“以为存在”去用）：世界书触发筛选、正则 `promptOnly` 对 Prompt 的作用、`minDepth/maxDepth`、整站一键备份 UI（`dataTransferService` 未被界面调用）、历史长度截断、tokenCounter 的截断函数。UI locale 文案中存在旧后端/未启用功能的 key，**不要仅凭 locale 或组件存在就断定功能可达**。模型可用性验证已接入界面（`useModelValidation` + `llmClient.verifyModel`）。
 - **测试/构建**：不存在测试脚本；`npm run build` 是硬门槛，改动后必须跑。界面/移动端键盘/PWA 改动需要说明实际验证方式。
 
 ## 子任务与并行协作

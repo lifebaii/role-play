@@ -389,6 +389,7 @@
           :model-options="modelPickerOptions"
           :active-config-id="chatStore.useCustomModel ? activeCustomModelConfigId : ''"
           :active-config-name="chatStore.useCustomModel ? activePickerConfigName : t('chat.builtinService')"
+          :current-config="currentModelVerificationConfig"
           @selectModel="handlePickerSelectModel"
           @manageModel="handlePickerManageModel"
           @submit="handleSubmit"
@@ -770,7 +771,7 @@ import { useUserDataStore } from '@/stores/userData'
 import { loadTheme } from '@/utils/theme'
 import { characterGet } from '@/utils/db'
 import { suggestionButtonKey } from '@/stores/sessionSuggestions'
-import type { Character } from '@/types'
+import type { CustomModelConfig } from '@/types'
 import type { CompiledRegexScript } from '@/composables/useChat'
 import { compileRegexScripts } from '@/utils/regexUtils'
 import { userApi } from '@/api'
@@ -1178,6 +1179,19 @@ const activePickerConfigName = computed(() => {
   const cfg = modelConfigStore.activeConfig
   if (!cfg) return ''
   return cfg.name || cfg.default_model || cfg.api_url || t('chat.unnamedConfig')
+})
+
+/** 当前对话正在使用的自定义模型配置（含生效模型），供模型胶囊内的快速验证使用 */
+const currentModelVerificationConfig = computed<CustomModelConfig | null>(() => {
+  if (!chatStore.useCustomModel) return null
+  const cfg = chatStore.customModelConfig
+  if (!cfg) return null
+  return {
+    provider: cfg.provider,
+    api_url: cfg.api_url,
+    api_key: cfg.api_key,
+    default_model: chatStore.customModelConfig?.default_model || '',
+  }
 })
 
 /** 选择模型：写入当前会话的模型绑定，整会话生效 */

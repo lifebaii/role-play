@@ -46,11 +46,31 @@
           <div class="text-[10px] font-semibold uppercase tracking-wider text-theme-text-secondary mb-0.5">
             {{ t('chat.selectModel') }}
           </div>
-          <div class="text-sm font-semibold text-theme-text-primary truncate">
-            {{ currentModel || '—' }}
+          <div class="flex items-start gap-2">
+            <div class="flex-1 min-w-0">
+              <div class="text-sm font-semibold text-theme-text-primary truncate">
+                {{ currentModel || '—' }}
+              </div>
+              <div v-if="activeConfigName" class="text-[10px] text-theme-text-secondary truncate mt-0.5">
+                {{ activeConfigName }}
+              </div>
+            </div>
+            <button
+              v-if="activeConfigId"
+              type="button"
+              @click.stop="verifyCurrent"
+              :disabled="disabled || validation.status === 'testing' || !currentModel"
+              class="flex-shrink-0 min-h-8 px-2.5 rounded-lg text-[11px] font-semibold border border-[var(--theme-primary)] text-theme-text-accent bg-transparent hover:bg-[var(--theme-primary)]/10 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center gap-1"
+            >
+              <svg v-if="validation.status === 'testing'" class="w-3.5 h-3.5 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"/>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"/>
+              </svg>
+              <span>{{ validation.status === 'testing' ? t('model.verifyingModel') : t('model.verifyModel') }}</span>
+            </button>
           </div>
-          <div v-if="activeConfigName" class="text-[10px] text-theme-text-secondary truncate mt-0.5">
-            {{ activeConfigName }}
+          <div v-if="validation.status !== 'idle'" class="mt-2">
+            <ModelValidationStatus :state="validation" compact />
           </div>
         </div>
 
@@ -107,8 +127,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, watch, onMounted, onUnmounted } from 'vue'
 import { useI18n } from '@/composables/useI18n'
+import { useModelConfigStore } from '@/stores/modelConfig'
+import { useModelValidation } from '@/composables/useModelValidation'
+import ModelValidationStatus from './ModelValidationStatus.vue'
 
 export interface ModelPickerOption {
   value: string
@@ -123,12 +146,19 @@ const props = withDefaults(defineProps<{
   activeConfigId?: string
   activeConfigName?: string
   disabled?: boolean
+  currentConfig?: {
+    provider: string
+    api_url: string
+    api_key: string
+    default_model: string
+  } | null
 }>(), {
   currentModel: '',
   modelOptions: () => [],
   activeConfigId: '',
   activeConfigName: '',
   disabled: false,
+  currentConfig: null,
 })
 
 const emit = defineEmits<{
@@ -139,6 +169,44 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const rootRef = ref<HTMLElement | null>(null)
 const isOpen = ref(false)
+const modelConfigStore = useModelConfigStore()
+const verification = useModelValidation()
+const validation = verification.validation
+
+async function verifyCurrent() {
+  if (!props.activeConfigId) return
+  const config = props.currentConfig || (() => {
+    const stored = modelConfigStore.configs.find(item => item.id === props.activeConfigId)
+    return stored
+      ? {
+          provider: stored.provider,
+          api_url: stored.api_url,
+          api_key: stored.api_key,
+          default_model: props.currentModel || stored.default_model,
+        }
+      : null
+  })()
+  await verification.validate(config)
+}
+
+// 切换会话、换模型、打开/关闭弹层，或弹层依赖的配置发生变化时丢弃旧验证结果
+watch(() => [props.currentModel, props.activeConfigId], () => {
+  if (!isOpen.value) verification.reset()
+})
+watch(() => props.currentConfig, (config, oldConfig) => {
+  if (
+    config?.provider !== oldConfig?.provider ||
+    config?.api_url !== oldConfig?.api_url ||
+    config?.api_key !== oldConfig?.api_key ||
+    (config?.default_model || '') !== (oldConfig?.default_model || '')
+  ) verification.reset()
+})
+watch(() => modelConfigStore.configs.length, (length, oldLength) => {
+  if (length < oldLength) verification.reset()
+})
+watch(isOpen, (open) => {
+  if (!open) verification.reset()
+})
 
 function isCurrent(option: ModelPickerOption) {
   return option.value === props.currentModel && option.configId === props.activeConfigId
@@ -147,13 +215,16 @@ function isCurrent(option: ModelPickerOption) {
 function toggle() {
   if (props.disabled) return
   isOpen.value = !isOpen.value
+  if (!isOpen.value) verification.reset()
 }
 
 function close() {
   isOpen.value = false
+  verification.reset()
 }
 
 function pick(option: ModelPickerOption) {
+  verification.reset()
   emit('select', option)
   isOpen.value = false
 }

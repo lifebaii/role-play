@@ -46,10 +46,11 @@
   - `ChatSidebar.vue`：角色列表（拖拽排序、删除、进入编辑、导入文件/粘贴 JSON、未读/回复中标记）、当前角色的会话列表、离线状态/更新入口、主题切换、语言切换、底部个人信息/设置入口；PWA 独立窗口的“在浏览器中导入”。
   - `ChatMessages.vue`：消息滚动容器；分页加载更多、贴底折叠、滚动位置保存/恢复、顶部/底部悬浮按钮、建议回复面板、搜索命中定位高亮（`scrollToMessage`）。
   - `ChatMessage.vue`：单条消息气泡、思考过程折叠、操作按钮（重新生成/复制/编辑/删除/分支）、编辑态。
-  - `ChatInput.vue`：输入框、模型胶囊（`ModelPickerChip`）、建议按钮、快捷切换按钮、发送/继续/停止按钮。
+  - `ChatInput.vue`：输入框、模型胶囊（`ModelPickerChip`，透传当前会话生效的模型配置）、建议按钮、快捷切换按钮、发送/继续/停止按钮。
   - `ChatSessionModal.vue`：会话管理（新建/复制/重命名/删除/切换/清空全部、显示绑定模型）。
   - `ChatSearchModal.vue`：跨角色搜索页，直接跟踪 `visualViewport`（120ms 轮询 + 事件）。
-  - `CustomModelConfigModal.vue`：模型配置表单/列表/快速粘贴/模型获取。
+  - `CustomModelConfigModal.vue`：模型配置表单/列表/快速粘贴/模型获取/「验证模型」（使用当前表单草稿）。
+  - `ModelValidationStatus.vue`：验证结果展示组件（成功耗时；失败内联原因、点击/回车/空格复制错误，2 秒复制反馈），弹窗与模型胶囊共用。
   - `UserDataSettingsModal.vue`：全局预设/世界书/正则脚本页签与 JSON 导入导出（底部三合一）；内含旧同步按钮（后端模式遗留）。
   - `BackgroundSelectorModal.vue`、`UserSettingsModal.vue`、`CharacterModal.vue`、`ChatSyncModal.vue`、`UserDataSyncModal.vue`（后两个主要后端模式）。
 - `src/components/` 通用组件：`CharacterForm.vue`（角色表单，嵌套 `WorldInfoEditor`/`RegexEditor`/`ExportFormatModal`/`CharacterImageEditor`）、`PresetEditor.vue`、`CharacterList.vue`、`SearchableSelect.vue`、`Dialog` 等。
@@ -67,6 +68,7 @@
 - `sessionSuggestions.ts`：`useSessionSuggestions(currentKey)` 按 sessionKey 管理建议回复状态/AbortController；`generate(target, history, contextFor, force)`；`sessionKey(characterId, sessionId)` 统一格式。
 - `modelConfig.ts`：自定义模型配置列表（IndexedDB `model_configs`）；`addConfig/updateConfig/removeConfig/setDefault/setActive/refreshModelList/duplicateConfig`；旧版未使用的默认预置会在加载时清理字段但保留配置 ID。
 - `userData.ts`：全局 `role_play_user_data`（`presets`/`worldInfo`/`regexScripts`），提供启用的 computed、CRUD、JSON 导入导出（存储层）。
+- `composables/useModelValidation.ts`：管理单处「验证模型」的临时状态（`idle/testing/success/error`）、AbortController 与运行序号；再次验证、配置变更/重置或组件销毁时中止旧请求，过期结果不会覆盖新状态。核心验证请求在 `utils/llmClient.ts` 的 `verifyModel`。
 - `user.ts`：后端用户态（默认模式下 `user=null`，`isAnonymous=true`）；本地角色列表 `friendCharacters`（`getLocalFriends` + `sortFriendsByMeta`）、`loadDefaults()`（`initializeDefaultCharacters`）、`updateUserName`（本地称呼写入 `role_play_local_user_name`）、角色增删包装。`initialFriends` Promise 复用于聊天页等待角色列表就绪。
 - 其他 store（`themeStore`、`settingsStore`、`quickReplyStore`、`authorsNoteStore`、`contextTemplateStore`、`instructStore`、`groupChatStore`、`spriteStore`、`admin`）多为旧功能/后端遗留或部分未在默认聊天 UI 使用；改默认功能前先 grep 实际引用。
 
@@ -77,7 +79,7 @@
 - `characterImport.ts`：角色卡解析与导出——PNG 块读取（tEXt/zTXt/iTXt，base64/zlib）、`parseCharacterFromPng`、`normalizeCharacterData`（V2/V3/扁平字段归一化：`greeting→first_mes`、`world_info→character_book.entries`、`regex_scripts→extensions.regex_scripts`、纯 `#tag` creator_notes 提取标签）、`exportCharacterAsPng`（写 `chara_card_v2`/PNG）、`exportCharacterAsJson`、`writePngChunks`。
 - `defaultCharacters.ts` + `src/bundledCharacters.ts`：内置角色安装/更新。`bundledCharacters` 定义 `{ id, json, image, since, revision?, legacyHashes?, legacyRepairs? }`；localStorage 记录总初始化标记、版本、每张卡修订号与内容指纹；安装逐个记录进度、失败重试，不重新安装用户删除的卡；只升级未改动的内置卡（保留本地头像），只更新未聊天会话的开场白（`refreshUntouchedGreeting`），当前角色通过 `eventBus` `friend-data-updated` 刷新。改内置卡内容需同步评估指纹/修订逻辑。
 - `contextBuilder.ts`：`buildContext(options)` 组装 messages 与 temperature；`normalizeWorldInfo`、`processWorldInfo`（定义但当前未调用）、`compileRegexScripts`、`applyRegexScripts`。详细流程见 §5。
-- `llmClient.ts`：`streamChat(config, messages, options, signal)` 支持 `openai`（SSE `chat/completions`）、`anthropic`（`/v1/messages`，带 `anthropic-version`/`anthropic-dangerous-direct-browser-access`）、`kobold`（有实现但 UI 仅提供 OpenAI 兼容/Anthropic）；`chat()` 非流式收集；`fetchModelList()`（Anthropic 返回空，失败吞错返回空）；`normalizeOpenAIBaseUrl()`（裸域名补 https；仅根路径补 `/v1`；自定义路径/带凭据/无法识别域名保持原样）；`testConnection`（UI 未直接使用）。
+- `llmClient.ts`：`streamChat(config, messages, options, signal)` 支持 `openai`（SSE `chat/completions`）、`anthropic`（`/v1/messages`，带 `anthropic-version`/`anthropic-dangerous-direct-browser-access`）、`kobold`（有实现但 UI 仅提供 OpenAI 兼容/Anthropic）；`chat()` 聚合响应；`fetchModelList()`（Anthropic 返回空，失败吞错返回空）；`normalizeOpenAIBaseUrl()`（裸域名补 https；仅根路径补 `/v1`；自定义路径/带凭据/无法识别域名保持原样）。`verifyModel(config, signal)` 发一次极小真实请求（`Hi`、`maxTokens:10`、15 秒超时、支持外部取消），返回 `{status, code, message, elapsedMs, httpStatus?}`；HTTP 错误通过 `APIError` 保留状态码，区分 401/403、404、429、5xx 等。`testConnection()` 是旧的兼容包装。`parseSSEStream` 支持 chunk 跨 JSON 拆分、CRLF/裸 `\r`、无空格 `data:`、尾行、`[DONE]` 与错误事件，并在提前 break 或取消时取消底层 reader/连接；OpenAI/Anthropic 协议同时兼容忽略 `stream:true` 直接返回 JSON 的网关。
 - `messageRenderer.ts`：`renderMessage`（Markdown/DOMPurify/CoT/正则/流式、HTML iframe 卡片、缓存上限 2000）；缓存按角色、内容、流式状态、正则脚本哈希区分；`cleanConfig` 为 DOMPurify 白名单。`regexUtils.ts` + `streamingRegexProcessor.ts` 负责正则编译、文本节点替换（跳过标签）、流式 1000ms 节流。
 - `chatSearch.ts`：`normalizeMessageText`、`loadSearchSessions`、`searchLoadedSessions`（只读、scope all/current、最多 120 条、大小写不敏感子串匹配）。
 - `theme.ts`、`backgroundService.ts`（IndexedDB `files` 下 `background_*`、`backgrounds_settings`）、`src/offline.ts`（SW 注册/更新状态机）、`backendMode.ts`、`config.ts` 等。
@@ -151,7 +153,8 @@
 
 - `useCustomModel` 在 `ChatView` 中初始化（`loadCustomModelsFromStorage = initializeCustomModelConfigs`）：`modelConfigStore.load()`；无配置时尝试迁移旧 `chatStore.customModelConfig`（非旧默认预置且有内容）或创建空白配置；若当前会话绑定了配置则恢复并激活；`syncActiveConfigToChat(initialModel)` 将凭据与当前模型写入 `chatStore.customModelConfig`。
 - `ChatView.handlePickerSelectModel(option)`：内置选项 → 未登录走登录流程/后端切换；自定义选项 → 若配置不同先 `selectCustomModelConfig(configId)`，再 `updateCustomModelConfig('default_model', option.value)`。`syncActiveConfigToChat(modelOverride)`：不传 override 时保留 `chatStore.customModelConfig.default_model`，只更新凭据；传 override 才改模型（避免编辑 Key 把当前对话已选模型重置）。
-- `CustomModelConfigModal`：支持 3–4 行快速粘贴（`applyQuickConfig`，粘贴即试，省略模型时调用 `fetchModels` 选中首个）；配置名/提供商/URL/Key/模型；`normalizeOpenAIBaseUrl` 在 blur 时规范化 OpenAI URL；新增/复制/设为默认/删除/使用此配置；移动端 tab。
+- `CustomModelConfigModal`：支持 3–4 行快速粘贴（`applyQuickConfig`，粘贴即试，省略模型时调用 `fetchModels` 选中首个；成功后提示可手动验证，不会自动发验证请求）；配置名/提供商/URL/Key/模型；`normalizeOpenAIBaseUrl` 在 blur 时规范化 OpenAI URL；新增/复制/设为默认/删除/使用此配置；移动端 tab。模型字段旁有「获取模型」和「验证模型」两个按钮（手机端两等宽按钮并排），「验证模型」调用 `useModelValidation().validate` 时先让 `SearchableSelect.commitCurrent()` 提交防抖中的手输模型名，再取配置草稿验证；修改字段/切换或删除配置/关闭弹窗时自动 `reset()`，不阻止保存。
+- `ModelPickerChip`：展开后的标题区有紧凑的「验证模型」按钮，只在 `activeConfigId` 非空（默认纯前端的自定义模型）时显示；`ChatView.currentModelVerificationConfig` 把当前对话生效的 `{provider, api_url, api_key, default_model}` 作为 `currentConfig` 经 `ChatInput` 传入；验证使用 `useModelValidation`，关闭/切换模型/配置变化时重置。后端内置模型不显示该按钮。
 - 每会话绑定：`setSelectedModel`/`setUseCustomModel`/`setCustomModelConfig`/`setCustomConfigId` 都调用 `persistSessionModelBinding()` 写回当前会话索引的 `modelBinding`（不存 Key）；`selectCharacter`/`switchChatSession`/新建/删除/分支后 `applySessionModelBinding(sessionId)`；旧会话无绑定则用当前全局设置固化为自己的绑定。
 
 ### 5.5 搜索
@@ -178,6 +181,7 @@
 | 聊天发送/重生成/流式状态 | `stores/chat.ts`（executeStream/sendMessage/regenerateFrom/abortStream）、`utils/contextBuilder.ts`、`utils/llmClient.ts`、`ChatMessages.vue`/`ChatMessage.vue` |
 | 会话/分支/快捷切换/未读 | `stores/chat.ts`（sessions/backgroundStreams/unread/quickSwitchTarget）、`utils/db.ts` 会话键与事务、`ChatSessionModal.vue`/`ChatSidebar.vue`/`ChatView.vue` |
 | 模型配置/选择/每会话绑定 | `composables/useCustomModel.ts`、`stores/modelConfig.ts`、`CustomModelConfigModal.vue`、`ModelPickerChip.vue`、`ChatView.handlePickerSelectModel`、`stores/chat.ts` binding 方法 |
+| 模型可用性验证 | `utils/llmClient.ts`（`verifyModel`/`parseSSEStream`/`APIError`）、`composables/useModelValidation.ts`、`ModelValidationStatus.vue`、`CustomModelConfigModal.vue`、`ModelPickerChip.vue`、`ChatInput.vue`、`ChatView.currentModelVerificationConfig` |
 | 消息渲染/正则/思考块/HTML 卡片 | `utils/messageRenderer.ts`、`utils/regexUtils.ts`、`utils/streamingRegexProcessor.ts`、`utils/cotParser.ts`、`ChatMessage.vue`、`RegexEditor.vue` |
 | 世界书/预设 | `utils/contextBuilder.ts`、`stores/userData.ts`、`WorldInfoEditor.vue`/`PresetEditor.vue`、`UserDataSettingsModal.vue`、`CharacterForm.vue` |
 | 角色卡导入导出/内置角色 | `utils/characterImport.ts`、`utils/localFriendStorage.ts`、`utils/defaultCharacters.ts`、`bundledCharacters.ts`、`CharacterForm.vue`、`useCharacter.ts`、`ChatSidebar.vue` |
@@ -193,9 +197,9 @@
 - **世界书**：`processWorldInfo` 未接入 `buildContext`，所以所有启用条目都会进入上下文；主/次关键词、常驻、概率、正则、全词、大小写、扫描深度、逻辑过滤、分组、冷却/延迟、递归字段目前仅保存/透传。插入只用位置、顺序、深度。
 - **正则**：只在显示层应用，不改写发往模型的 Prompt；只支持 `g/i/m` flags；`minDepth/maxDepth` 未使用；`promptOnly` 仅用于从显示层排除脚本。`compileRegexScripts` 在 `contextBuilder.ts` 与 `regexUtils.ts` 各有一份实现，注意不要误改未用版本。
 - **上下文窗口**：无本地按 token/历史截断；`tokenCounter.truncateToTokenLimit` 未被使用；`chat.ts` 的 `config.chatMaxHistory` 分支实际为 undefined 不生效。统计 Token 为估算。
-- **模型**：UI 只暴露 OpenAI 兼容/Anthropic（Kobold 仅存于 `llmClient`）；Anthropic `fetchModelList` 返回空；`testConnection` 未被 UI 使用；模型配置默认全空，不要预置 Key/第三方服务。`useCustomModel` 线程约束见 §5.4。
+- **模型**：UI 只暴露 OpenAI 兼容/Anthropic（Kobold 仅存于 `llmClient`）；Anthropic `fetchModelList` 返回空（但 `verifyModel` 支持其真实请求验证）；「验证模型」会真实消耗少量额度，不自动触发，且依赖模型服务允许浏览器跨域；模型配置默认全空，不要预置 Key/第三方服务。`useCustomModel` 线程约束见 §5.4。
 - **数据/备份**：`dataTransferService.ts`、`storageService.ts` 的整站/分类导入导出工具存在但未接入界面；界面可导出的是会话 JSONL/TXT、全局用户数据 JSON、角色卡 PNG/JSON。`removeLocalFriend` 不清理会话索引/消息。`src/api` 后端相关代码在默认模式被守卫/条件隐藏，不是默认可用功能。
-- **类型检查**：`npm run typecheck`（`vue-tsc --noEmit`）当前约有 376 个历史错误（截至 2026-12-24；主要为 `chat.ts`、`api/index.ts`、`views/admin/*`、旧组件未使用变量等）；`npm run build` 通过且不运行 vue-tsc。新增代码不要增加错误，不要顺手大规模修复无关历史错误。
+- **类型检查**：`npm run typecheck`（`vue-tsc --noEmit`）当前约有 373 个历史错误（截至 2026-12-30 复查；主要为 `chat.ts`、`api/index.ts`、`views/admin/*`、旧组件未使用变量等）；`npm run build` 通过且不运行 vue-tsc。新增代码不要增加错误，不要顺手大规模修复无关历史错误。
 - **测试**：无自动化测试；交付前至少跑 `npm run build`，对 UI 行为做实际验证。
 - **大文件**：`ChatView.vue`/`chat.ts`/`localFriendStorage.ts` 很大，修改时避免重复状态或破坏会话隔离、模型绑定、后台流、滚动/键盘等不变量。
 - **仓库卫生**：未跟踪的抓取页面、临时图片、空文件等不要提交；`docs/GIT_PUSH_AUTH.md` 是本机凭据说明（已 gitignore），不要提交。`public/` 下未被 `bundledCharacters.ts` 引用的文件不会自动被打包为内置角色，但会被 Vite 复制进本地 `dist/`，需注意清理。

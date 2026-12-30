@@ -278,33 +278,58 @@
             <div>
               <label class="block text-sm font-medium text-theme-text-primary mb-2">{{ t('model.model') }}</label>
               <div class="flex flex-col sm:flex-row gap-2">
-                  <SearchableSelect
-                    v-if="selectedConfig"
-                    :model-value="selectedConfig.default_model"
-                    @update:model-value="updateSelectedConfig('default_model', $event)"
-                    :options="getModelOptions"
-                    :placeholder="t('model.searchOrSelectModel')"
-                    :disabled="isFetchingModels"
-                    allow-custom-value
-                    class="flex-1"
-                  />
-                <button
-                  @click="fetchModelsForSelectedConfig"
-                  :disabled="isFetchingModels || !selectedConfig.api_key || !selectedConfig.api_url"
-                  class="px-4 py-3 bg-gradient-to-r from-[var(--theme-primary)] to-[var(--theme-secondary)] text-white rounded-xl font-medium shadow-lg shadow-[var(--theme-primary)]/25 hover:shadow-xl hover:shadow-[var(--theme-primary)]/35 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 flex items-center justify-center gap-2"
-                >
-                  <svg v-if="isFetchingModels" class="w-5 h-5 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"/>
-                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c3.042 1.135 5.824 3 7.938l3-2.647z"/>
-                  </svg>
-                  <svg v-else class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
-                  </svg>
-                  {{ t('model.fetchModels') }}
-                </button>
+                <SearchableSelect
+                  v-if="selectedConfig"
+                  ref="selectedModelInput"
+                  :model-value="selectedConfig.default_model"
+                  @update:model-value="updateSelectedConfig('default_model', $event)"
+                  :options="getModelOptions"
+                  :placeholder="t('model.searchOrSelectModel')"
+                  :disabled="isFetchingModels"
+                  allow-custom-value
+                  class="flex-1 min-w-0"
+                />
+                <div class="grid grid-cols-2 gap-2 w-full sm:w-auto sm:flex sm:flex-shrink-0">
+                  <button
+                    type="button"
+                    @click="fetchModelsForSelectedConfig"
+                    :disabled="isFetchingModels || validation.status === 'testing' || !selectedConfig.api_key || !selectedConfig.api_url"
+                    class="min-h-11 px-3 py-3 bg-gradient-to-r from-[var(--theme-primary)] to-[var(--theme-secondary)] text-white rounded-xl font-medium shadow-lg shadow-[var(--theme-primary)]/25 hover:shadow-xl hover:shadow-[var(--theme-primary)]/35 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 flex items-center justify-center gap-2 whitespace-nowrap"
+                  >
+                    <svg v-if="isFetchingModels" class="w-5 h-5 flex-shrink-0 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                      <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"/>
+                      <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"/>
+                    </svg>
+                    <svg v-else class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
+                    </svg>
+                    {{ t('model.fetchModels') }}
+                  </button>
+                  <button
+                    type="button"
+                    @click="verifySelectedConfig"
+                    :disabled="isFetchingModels || validation.status === 'testing'"
+                    class="min-h-11 px-3 py-3 rounded-xl font-medium border-2 border-[var(--theme-primary)] text-theme-text-accent bg-transparent hover:bg-[var(--theme-primary)]/10 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 flex items-center justify-center gap-1.5 whitespace-nowrap"
+                  >
+                    <svg v-if="validation.status === 'testing'" class="w-4 h-4 flex-shrink-0 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                      <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"/>
+                      <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"/>
+                    </svg>
+                    <svg v-else class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                    </svg>
+                    {{ validation.status === 'testing' ? t('model.verifyingModel') : t('model.verifyModel') }}
+                  </button>
+                </div>
               </div>
+              <p v-if="validation.status === 'idle'" class="mt-2 text-[11px] leading-snug text-theme-text-secondary">
+                {{ t('model.verifyHint') }}
+              </p>
             </div>
-            
+
+            <!-- 验证结果：成功显示耗时；失败内联展示原因，点击可复制 -->
+            <ModelValidationStatus v-if="validation.status !== 'idle'" :state="validation" />
+
             <div v-if="fetchModelsError" class="p-3 bg-[var(--theme-danger-bg)] border border-[var(--theme-danger)]/30 rounded-xl text-sm text-[var(--theme-danger)]">
               {{ fetchModelsError }}
             </div>
@@ -381,10 +406,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from '@/composables/useI18n'
 import { useModelConfigStore, type ModelConfig } from '@/stores/modelConfig'
 import { normalizeOpenAIBaseUrl } from '@/utils/llmClient'
+import { useModelValidation } from '@/composables/useModelValidation'
+import ModelValidationStatus from './ModelValidationStatus.vue'
 import SearchableSelect from '@/components/SearchableSelect.vue'
 
 const { t } = useI18n()
@@ -425,6 +452,9 @@ const mobileTab = ref<'list' | 'form'>('form')
 const quickConfigText = ref('')
 const quickConfigError = ref('')
 const quickConfigSuccess = ref('')
+const verification = useModelValidation()
+const validation = verification.validation
+const selectedModelInput = ref<InstanceType<typeof SearchableSelect> | null>(null)
 
 // 计算属性
 const selectedConfig = computed(() => {
@@ -451,6 +481,7 @@ const getModelOptions = computed(() => {
 
 // 监听 visible 变化，初始化选中配置
 watch(() => props.visible, (newVal) => {
+  verification.reset()
   if (newVal) {
     if (!localSelectedConfigId.value && modelConfigStore.configs.length > 0) {
       localSelectedConfigId.value = modelConfigStore.activeConfigId || modelConfigStore.configs[0].id
@@ -462,8 +493,21 @@ watch(() => props.visible, (newVal) => {
   }
 })
 
+// 切换配置、删除/清空配置、关闭弹窗时中止请求并清掉旧结果
+watch(() => localSelectedConfigId.value, () => verification.reset())
+watch(() => modelConfigStore.configs.length, (length, oldLength) => {
+  if (length < oldLength) verification.reset()
+})
+// 快速粘贴省略模型名时，等自动获取并选中首个模型后改为提示可手动验证
+watch(() => selectedConfig.value?.default_model, (model) => {
+  if (model && quickConfigSuccess.value === t('model.quickConfigFetchingModels')) {
+    quickConfigSuccess.value = t('model.quickConfigVerifyHint')
+  }
+})
+
 // 方法
 function selectConfig(id: string) {
+  verification.reset()
   localSelectedConfigId.value = id
 }
 
@@ -477,6 +521,7 @@ function addNewConfig() {
 
 function updateSelectedConfig(field: keyof ModelConfig, value: any) {
   if (!localSelectedConfigId.value) return
+  verification.reset()
   modelConfigStore.updateConfig(localSelectedConfigId.value, { [field]: value })
   // 编辑的是当前激活配置时，把模型选择同步到当前对话的生效模型
   if (field === 'default_model' && modelConfigStore.activeConfigId === localSelectedConfigId.value) {
@@ -493,7 +538,7 @@ function normalizeSelectedUrl() {
 
 async function applyQuickConfig(rawText = quickConfigText.value) {
   if (!localSelectedConfigId.value) return
-
+  verification.reset()
   const lines = rawText.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
   quickConfigError.value = ''
   quickConfigSuccess.value = ''
@@ -524,9 +569,28 @@ async function applyQuickConfig(rawText = quickConfigText.value) {
   if (!model) {
     quickConfigSuccess.value = t('model.quickConfigFetchingModels')
     await emit('fetchModels', localSelectedConfigId.value)
+    // 自动获取到第一个模型后，再提示用户可手动验证
+    if (selectedConfig.value?.default_model) {
+      quickConfigSuccess.value = t('model.quickConfigVerifyHint')
+    }
   } else {
-    quickConfigSuccess.value = t('model.quickConfigApplied')
+    quickConfigSuccess.value = t('model.quickConfigVerifyHint')
   }
+}
+
+async function verifySelectedConfig() {
+  const config = selectedConfig.value
+  if (!config) return
+  // 若手输的模型名还停留在输入框防抖/失焦提交之前，先让下拉框提交当前文本，确保验证的是用户看到的模型名
+  selectedModelInput.value?.commitCurrent()
+  await nextTick()
+  const latest = modelConfigStore.configs.find(c => c.id === config.id) || config
+  await verification.validate({
+    provider: latest.provider,
+    api_url: latest.api_url,
+    api_key: latest.api_key,
+    default_model: latest.default_model,
+  })
 }
 
 function handleQuickConfigPaste(event: ClipboardEvent) {

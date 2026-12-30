@@ -33,6 +33,16 @@ export interface ModelInfo {
   owned_by?: string
 }
 
+export class APIError extends Error {
+  readonly status: number
+
+  constructor(label: string, status: number, errorText: string) {
+    super(`${label} API error: ${status} ${errorText}`)
+    this.name = 'APIError'
+    this.status = status
+  }
+}
+
 function buildOpenAIHeaders(config: CustomModelConfig): Record<string, string> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -66,36 +76,136 @@ function buildOpenAIBody(
 
 async function* parseSSEStream(
   body: ReadableStream<Uint8Array>,
-  extractContent: (parsed: any) => string | undefined
+  extractContent: (parsed: any) => string | undefined,
+  signal?: AbortSignal
 ): AsyncGenerator<string> {
   const reader = body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
+  let streamDone = false
+  let emitDone = false
+  let detachAbort: (() => void) | undefined
+
+  const cancelStream = () => {
+    if (streamDone) return
+    streamDone = true
+    emitDone = true
+    reader.cancel().catch(() => {
+      // 连接已经关闭时取消会失败，忽略即可。
+    })
+  }
+
+  // 验证请求在拿到足够内容后会提前 break，需要主动取消底层流；普通流式输出由 signal 控制。
+  if (signal) {
+    const onAbort = () => cancelStream()
+    if (signal.aborted) onAbort()
+    else {
+      signal.addEventListener('abort', onAbort, { once: true })
+      detachAbort = () => signal.removeEventListener('abort', onAbort)
+    }
+  }
 
   try {
-    while (true) {
+    while (!emitDone) {
       const { done, value } = await reader.read()
-      if (done) break
+      if (done) {
+        streamDone = true
+        break
+      }
 
       buffer += decoder.decode(value, { stream: true })
+      // 某些网关用裸 \r 或全部内容挤在最后一行且无结尾换行，统一归一化并冲刷尾行。
+      buffer = buffer.replace(/\r/g, '\n')
       const lines = buffer.split('\n')
       buffer = lines.pop() || ''
 
-      for (const line of lines) {
-        if (line.startsWith('data: ')) {
-          const data = line.slice(6)
-          if (data === '[DONE]') return
+      for (const rawLine of lines) {
+        const line = rawLine.trimStart()
+        if (!line.startsWith('data:')) continue
+        const data = line.slice(5).trimStart()
+        if (!data) continue
+        if (data === '[DONE]') {
+          emitDone = true
+          streamDone = true
+          break
+        }
+        try {
+          const parsed = JSON.parse(data)
+          if (parsed?.error) throw new Error(formatApiError(parsed.error))
+          const content = extractContent(parsed)
+          if (content) {
+            yield content
+            // 调用方可能立刻 break，此时仍需继续把本块里剩余的 SSE 事件读完，
+            // 才能返回完整的 content 并让连接正常收尾。
+            if (emitDone) break
+          }
+        } catch (error) {
+          // 服务端错误事件需要抛出；JSON 尚未完整等解析错误则跳过该行。
+          if (error instanceof Error && !(error instanceof SyntaxError)) throw error
+        }
+      }
+    }
+
+    if (!emitDone && buffer.trim()) {
+      const line = buffer.trimStart()
+      if (line.startsWith('data:')) {
+        const data = line.slice(5).trimStart()
+        if (data && data !== '[DONE]') {
           try {
             const parsed = JSON.parse(data)
             const content = extractContent(parsed)
             if (content) yield content
           } catch {
+            // 尾行不是完整 JSON 时忽略。
           }
         }
       }
     }
   } finally {
-    reader.releaseLock()
+    detachAbort?.()
+    if (!streamDone) cancelStream()
+    if (streamDone) {
+      try {
+        reader.releaseLock()
+      } catch {
+        // 忽略已释放的锁。
+      }
+    }
+  }
+}
+
+function extractOpenAIContent(fromParsed: any): string | undefined {
+  return (
+    fromParsed?.choices?.[0]?.delta?.content ??
+    fromParsed?.choices?.[0]?.message?.content ??
+    fromParsed?.choices?.[0]?.text ??
+    fromParsed?.output_text ??
+    fromParsed?.delta?.content ??
+    fromParsed?.message?.content
+  )
+}
+
+function extractAnthropicContent(fromParsed: any): string | undefined {
+  if (Array.isArray(fromParsed?.content)) {
+    const text = fromParsed.content.map((item: any) => item?.text || '').join('')
+    if (text) return text
+  }
+  if (typeof fromParsed?.completion === 'string') return fromParsed.completion
+  if (typeof fromParsed?.output_text === 'string') return fromParsed.output_text
+  if (fromParsed?.type === 'content_block_delta' && fromParsed.delta?.text) return fromParsed.delta.text
+  if (fromParsed?.type === 'message_start') {
+    return extractAnthropicContent(fromParsed.message)
+  }
+  return undefined
+}
+
+function formatApiError(error: any): string {
+  if (typeof error === 'string') return error
+  if (typeof error?.message === 'string' && error.message.trim()) return error.message.trim()
+  try {
+    return JSON.stringify(error)
+  } catch {
+    return 'Unknown API error'
   }
 }
 
@@ -142,12 +252,25 @@ async function* streamOpenAI(
 
   if (!response.ok) {
     const errorText = await response.text()
-    throw new Error(`OpenAI API error: ${response.status} ${errorText}`)
+    throw new APIError('OpenAI', response.status, errorText)
   }
 
+  const contentType = (response.headers.get('content-type') || '').toLowerCase()
+  // 部分 OpenAI 兼容网关会忽略 stream:true 直接返回完整 JSON，兼容读取避免空回复。
+  if (contentType.includes('application/json')) {
+    const data = await response.json()
+    if (data?.error) throw new Error(`OpenAI API error: ${formatApiError(data.error)}`)
+    const content = extractOpenAIContent(data)
+    if (content) yield content
+    return
+  }
   if (!response.body) throw new Error('No response body')
+  if (contentType.includes('text/html')) {
+    const sample = await response.text()
+    throw new Error(`接口返回了非预期内容（HTML）: ${sample.slice(0, 200)}`)
+  }
 
-  yield* parseSSEStream(response.body, (parsed) => parsed.choices?.[0]?.delta?.content)
+  yield* parseSSEStream(response.body, (parsed) => parsed.choices?.[0]?.delta?.content, signal)
 }
 
 async function* streamAnthropic(
@@ -194,9 +317,17 @@ async function* streamAnthropic(
 
   if (!response.ok) {
     const errorText = await response.text()
-    throw new Error(`Anthropic API error: ${response.status} ${errorText}`)
+    throw new APIError('Anthropic', response.status, errorText)
   }
 
+  const contentType = (response.headers.get('content-type') || '').toLowerCase()
+  if (contentType.includes('application/json')) {
+    const data = await response.json()
+    if (data?.error) throw new Error(`Anthropic API error: ${formatApiError(data.error)}`)
+    const content = extractAnthropicContent(data)
+    if (content) yield content
+    return
+  }
   if (!response.body) throw new Error('No response body')
 
   yield* parseSSEStream(response.body, (parsed) => {
@@ -204,13 +335,13 @@ async function* streamAnthropic(
       return parsed.delta.text
     }
     return undefined
-  })
+  }, signal)
 }
 
 async function* streamKobold(
   apiUrl: string,
   apiKey: string,
-  model: string,
+  _model: string,
   messages: LLMMessage[],
   options: LLMOptions,
   signal?: AbortSignal
@@ -238,7 +369,7 @@ async function* streamKobold(
 
   if (!response.ok) {
     const errorText = await response.text()
-    throw new Error(`Kobold API error: ${response.status} ${errorText}`)
+    throw new APIError('Kobold', response.status, errorText)
   }
 
   const data = await response.json()
@@ -325,26 +456,127 @@ export async function fetchModelList(config: CustomModelConfig): Promise<ModelIn
   }
 }
 
-export async function testConnection(config: CustomModelConfig): Promise<{ success: boolean; message: string }> {
+export type ModelTestStatus = 'ok' | 'error' | 'timeout' | 'cancelled'
+export type ModelTestErrorCode =
+  | 'missing_config'
+  | 'invalid_url'
+  | 'unauthorized'
+  | 'not_found'
+  | 'rate_limited'
+  | 'empty_response'
+  | 'network'
+  | 'timeout'
+  | 'cancelled'
+  | 'api_error'
+  | 'unknown'
+
+export interface ModelTestResult {
+  status: ModelTestStatus
+  code: ModelTestErrorCode | 'ok'
+  message: string
+  elapsedMs: number
+  httpStatus?: number
+}
+
+const MODEL_TEST_TIMEOUT_MS = 15000
+
+/**
+ * 验证当前模型是否可用：使用传入配置发一次最小的真实推理请求，
+ * 支持 OpenAI 兼容 / Anthropic（以及旧 Kobold 协议），对 15 秒超时、
+ * 取消、网络错误、鉴权错误和非流式 JSON 返回给出明确状态。
+ */
+export async function verifyModel(
+  config: CustomModelConfig,
+  signal?: AbortSignal
+): Promise<ModelTestResult> {
+  const startedAt = performance.now()
+  const finished = (
+    status: ModelTestStatus,
+    code: ModelTestResult['code'],
+    message: string,
+    httpStatus?: number
+  ): ModelTestResult => ({
+    status,
+    code,
+    message,
+    elapsedMs: Math.max(0, Math.round(performance.now() - startedAt)),
+    httpStatus,
+  })
+
+  const { provider, api_url, api_key, default_model } = config
+  if (!api_url.trim() || !api_key.trim() || !default_model.trim()) {
+    return finished('error', 'missing_config', 'missing config')
+  }
+  if (provider === 'openai') {
+    try {
+      const normalized = normalizeOpenAIBaseUrl(api_url)
+      const url = normalized.startsWith('/') ? new URL(normalized, location.origin) : new URL(normalized)
+      if (!['https:', 'http:'].includes(url.protocol)) throw new Error('invalid protocol')
+    } catch {
+      return finished('error', 'invalid_url', 'Invalid URL')
+    }
+  }
+
+  const controller = new AbortController()
+  let timedOut = false
+  const timeout = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, MODEL_TEST_TIMEOUT_MS)
+  const onExternalAbort = () => controller.abort()
+  if (signal) {
+    if (signal.aborted) controller.abort()
+    else signal.addEventListener('abort', onExternalAbort, { once: true })
+  }
+
   try {
-    const { provider, api_url, api_key, default_model } = config
-
-    if (!api_url || !api_key || !default_model) {
-      return { success: false, message: '请填写完整的API配置' }
+    const testMessages: LLMMessage[] = [{ role: 'user', content: 'Hi' }]
+    const options: LLMOptions = { maxTokens: 10 }
+    let hasOutput = false
+    const stream = streamChat(config, testMessages, options, controller.signal)
+    for await (const chunk of stream) {
+      if (chunk && chunk.trim()) {
+        hasOutput = true
+        break
+      }
     }
-
-    const testMessages: LLMMessage[] = [
-      { role: 'user', content: 'Hi' }
-    ]
-
-    let content = ''
-    for await (const chunk of streamChat(config, testMessages, { maxTokens: 10 })) {
-      content += chunk
-      if (content.length > 0) break
+    if (!hasOutput) {
+      return finished('error', 'empty_response', 'Empty response')
     }
-
-    return { success: true, message: '连接成功' }
+    return finished('ok', 'ok', 'ok')
   } catch (error: any) {
-    return { success: false, message: error.message || '连接失败' }
+    if (timedOut || error?.name === 'TimeoutError') {
+      return finished('timeout', 'timeout', 'timeout')
+    }
+    if (error?.name === 'AbortError' || (signal?.aborted && !timedOut)) {
+      return finished('cancelled', 'cancelled', 'cancelled')
+    }
+    const rawMessage = typeof error?.message === 'string' && error.message ? error.message : 'Connection failed'
+    const statusError = error instanceof APIError ? error.status : undefined
+    if (statusError === 401 || statusError === 403) return finished('error', 'unauthorized', rawMessage, statusError)
+    if (statusError === 404) return finished('error', 'not_found', rawMessage, 404)
+    if (statusError === 429) return finished('error', 'rate_limited', rawMessage, 429)
+    if (error instanceof TypeError && /fetch|network|load|Failed to /i.test(rawMessage)) {
+      return finished('error', 'network', rawMessage)
+    }
+    return finished('error', statusError ? 'api_error' : 'unknown', rawMessage, statusError)
+  } finally {
+    clearTimeout(timeout)
+    signal?.removeEventListener('abort', onExternalAbort)
+  }
+}
+
+/** 兼容旧调用方的简单包装：不暴露超时/取消细分，仅返回成功或失败消息。 */
+export async function testConnection(
+  config: CustomModelConfig,
+  signal?: AbortSignal
+): Promise<{ success: boolean; message: string; status?: ModelTestStatus; code?: ModelTestResult['code']; elapsedMs?: number }> {
+  const result = await verifyModel(config, signal)
+  return {
+    success: result.status === 'ok',
+    message: result.message,
+    status: result.status,
+    code: result.code,
+    elapsedMs: result.elapsedMs,
   }
 }

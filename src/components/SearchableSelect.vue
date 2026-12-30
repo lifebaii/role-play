@@ -53,7 +53,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { onUnmounted, ref, watch } from 'vue'
 
 interface SearchableSelectOption {
   value: string
@@ -77,6 +77,15 @@ const inputRef = ref<HTMLInputElement | null>(null)
 const isOpen = ref(false)
 const searchText = ref('')
 const highlightedIndex = ref(-1)
+let customValueTimer: ReturnType<typeof setTimeout> | undefined
+let blurTimer: ReturnType<typeof setTimeout> | undefined
+
+function clearCustomValueTimer() {
+  if (customValueTimer) {
+    clearTimeout(customValueTimer)
+    customValueTimer = undefined
+  }
+}
 
 const filteredOptions = ref<SearchableSelectOption[]>([])
 
@@ -111,6 +120,7 @@ watch(() => props.modelValue, (newValue) => {
 }, { immediate: true })
 
 function selectOption(option: SearchableSelectOption) {
+  clearCustomValueTimer()
   emit('update:modelValue', option.value)
   searchText.value = option.label
   isOpen.value = false
@@ -118,6 +128,7 @@ function selectOption(option: SearchableSelectOption) {
 
 /** 提交用户手动输入的自定义值（失焦或回车时），避免逐字符触发持久化 */
 function commitCustomValue() {
+  clearCustomValueTimer()
   if (!props.allowCustomValue) return
   const value = searchText.value.trim()
   const exactMatch = props.options.find(option => option.value === value)
@@ -130,14 +141,24 @@ function commitCustomValue() {
 
 function handleInput() {
   // 输入过程中只在「完全匹配某个选项」时即时选中；
-  // 自定义值不在每个字符都 emit，否则会逐字符把中间态写入配置和对话绑定
+  // 自定义值也不逐字符写入配置：短暂防抖后再提交，避免手输模型名时配置与对话绑定停留在中间态。
   const exactMatch = props.options.find(option => option.value === searchText.value)
   if (exactMatch) {
+    clearCustomValueTimer()
     emit('update:modelValue', exactMatch.value)
+    return
+  }
+  if (props.allowCustomValue) {
+    clearCustomValueTimer()
+    customValueTimer = setTimeout(() => {
+      customValueTimer = undefined
+      commitCustomValue()
+    }, 500)
   }
 }
 
 function handleEnter() {
+  clearCustomValueTimer()
   if (highlightedIndex.value >= 0 && filteredOptions.value[highlightedIndex.value]) {
     selectOption(filteredOptions.value[highlightedIndex.value])
   } else {
@@ -160,13 +181,15 @@ function handleArrowUp() {
 
 function handleBlur() {
   // 使用 setTimeout 避免 blur 事件在 mousedown 之前触发
-  setTimeout(() => {
+  if (blurTimer) clearTimeout(blurTimer)
+  blurTimer = setTimeout(() => {
     isOpen.value = false
     commitCustomValue()
   }, 200)
 }
 
 function clearSearch() {
+  clearCustomValueTimer()
   searchText.value = ''
   if (props.allowCustomValue) {
     emit('update:modelValue', '')
@@ -175,6 +198,20 @@ function clearSearch() {
     inputRef.value.focus()
   }
 }
+
+defineExpose({
+  commitCurrent: () => {
+    clearCustomValueTimer()
+    commitCustomValue()
+  },
+})
+
+watch(() => props.disabled, () => clearCustomValueTimer())
+
+onUnmounted(() => {
+  clearCustomValueTimer()
+  if (blurTimer) clearTimeout(blurTimer)
+})
 </script>
 
 <style scoped>

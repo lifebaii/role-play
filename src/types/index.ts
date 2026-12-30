@@ -148,7 +148,7 @@ export interface Model {
 }
 
 export interface CustomModelConfig {
-  provider: 'openai' | 'anthropic' | string
+  provider: 'openai' | 'anthropic' | 'kobold' | string
   api_key: string
   api_url: string
   default_model: string

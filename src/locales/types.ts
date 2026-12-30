@@ -496,6 +496,24 @@ export interface ModelMessages {
   testConnection: string
   connectionSuccess: string
   connectionFailed: string
+  verifyModel: string
+  verifyingModel: string
+  verifyPassedWithTime: string
+  verifyFailedWithTime: string
+  verifyCancelled: string
+  verifyMissingConfig: string
+  verifyInvalidUrl: string
+  verifyTimeout: string
+  verifyUnauthorized: string
+  verifyNotFound: string
+  verifyRateLimited: string
+  verifyApiError: string
+  verifyEmptyResponse: string
+  verifyNetworkError: string
+  verifyUnknownError: string
+  quickConfigVerifyHint: string
+  verifyHint: string
+  copyError: string
   apiKeyHint: string
   endpointHint: string
   isDefault: string
