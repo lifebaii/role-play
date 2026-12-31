@@ -22,7 +22,7 @@ GitHub Pages: **[https://lifebaii.github.io/role-play/](https://lifebaii.github.
 - Support lorebooks, regex scripts, presets, and character backgrounds.
 - Import and export complete conversations as JSONL.
 - Export readable conversations as plain-text TXT files.
-- Back up and restore local user data by category or as a complete archive.
+- Export/import presets, worldbook, and regex scripts as JSON; export character cards as PNG/JSON.
 - Support responsive layouts, light and dark themes, and PWA installation.
 
 ## First Visit
@@ -32,15 +32,7 @@ GitHub Pages: **[https://lifebaii.github.io/role-play/](https://lifebaii.github.
 3. Enter your own API key and verify the API URL and model name.
 4. Select a character from the sidebar and start chatting.
 
-New model configurations include these public defaults. No API key is embedded in the source code:
-
-| Setting | Default |
-|---|---|
-| Configuration name | Meituan LongCat |
-| Provider | OpenAI Compatible |
-| API URL | `https://api.longcat.chat/openai/v1` |
-| Model | `LongCat-2.0` |
-| API key | Empty; each user enters their own key |
+New model configurations start completely blank — no preset service or API key is embedded in the source code. Each user enters their own API URL and key.
 
 Switching providers does not overwrite the API URL.
 
@@ -85,7 +77,7 @@ A frontend-only deployment can be shared by multiple users through the same IP a
 - API keys remain in the current browser and are not committed to the repository.
 - Clearing site data removes characters, conversations, and model configurations.
 
-Export backups regularly. TXT exports are intended for reading only. Use JSONL or a complete local backup when data must be restored.
+Export backups regularly. TXT exports are intended for reading only. Use JSONL, per-category JSON exports, or character card exports when data must be restored.
 
 > A frontend-only application cannot securely distribute a shared API key or enforce a reliable per-user server quota. A server-side proxy is required for those capabilities.
 
@@ -185,8 +177,7 @@ Pushing to `master` triggers deployment through GitHub Actions.
 - Tailwind CSS
 - Pinia
 - Vue Router with hash history
-- IndexedDB
-- Dexie
+- IndexedDB (native wrapper)
 - vite-plugin-pwa
 - marked and DOMPurify
 

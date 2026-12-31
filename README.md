@@ -13,7 +13,7 @@
 - 角色创建、导入（JSON / PNG 角色卡）、导出与编辑；首次访问自动导入两个内置角色
 - 自定义模型流式对话，支持 OpenAI 兼容与 Anthropic 协议；可多套配置、自动获取或手填模型名
 - 世界书、正则脚本、预设、角色背景
-- 聊天记录 JSONL 导入/导出、TXT 导出；本地数据分类/完整备份与恢复
+- 聊天记录 JSONL 导入/导出、TXT 导出；预设/世界书/正则脚本 JSON 导入导出；角色卡 PNG/JSON 导出
 - 亮色/暗色主题、响应式布局、PWA，中英双语
 
 ## 快速开始
@@ -32,7 +32,7 @@ npm run preview # 预览
 ## 使用
 
 1. 首次进入填写“剧本中怎么称呼你”并保存。
-2. 在模型配置中填入自己的 API 地址和 Key。默认提供一套 OpenAI 兼容的公开参数，API Key 留空由每位用户自行填写；配置窗口支持三至四行快速粘贴：`配置名 / API 地址 / API Key / [模型名]`，省略模型名时会自动获取，失败可手填。
+2. 在模型配置中填入自己的 API 地址和 Key。新配置默认全部为空（不预置任何服务），API Key 留空由每位用户自行填写；配置窗口支持三至四行快速粘贴：`配置名 / API 地址 / API Key / [模型名]`，省略模型名时会自动获取，失败可手填。
 3. 从左侧角色列表选择角色开始聊天。
 
 切换提供商不会覆盖已填写的 API 地址。
@@ -50,7 +50,7 @@ npm run preview # 预览
 
 ## 技术栈
 
-Vue 3 · TypeScript · Vite 5 · Tailwind CSS · Pinia · Vue Router（Hash） · IndexedDB / Dexie · vite-plugin-pwa · marked + DOMPurify
+Vue 3 · TypeScript · Vite 5 · Tailwind CSS · Pinia · Vue Router（Hash） · IndexedDB（原生封装） · vite-plugin-pwa · marked + DOMPurify
 
 ## 许可证
 
