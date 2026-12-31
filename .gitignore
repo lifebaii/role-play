@@ -34,3 +34,6 @@ vite.config.ts.timestamp-*
 # Local-only notes and tool workspaces (machine-specific, do not commit)
 docs/GIT_PUSH_AUTH.md
 .spec-workflow/
+
+# IDE tool workspace
+.openidea/

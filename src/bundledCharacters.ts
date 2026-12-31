@@ -27,19 +27,4 @@ export const bundledCharacters: readonly BundledCharacter[] = [
     image: '1/放开那个女巫.webp',
     since: 1,
   },
-  {
-    id: 'bundled-character-spring-qingxi-v1',
-    json: '1/春暖江南：清溪春信.json',
-    image: '1/春暖江南：清溪春信.webp',
-    since: 2,
-    revision: 2,
-    // 2026-12-22 首次发布版本的未修改内容指纹：用于老用户升级时自动换成逐人对白配色版本。
-    legacyHashes: ['b9c49f46-33775'],
-    legacyRepairs: [
-      {
-        requiredRegexNames: ['对话高亮', '姓名高亮'],
-        requiredFirstMesSnippets: ['\n“哎，到了？”'],
-      },
-    ],
-  },
 ]

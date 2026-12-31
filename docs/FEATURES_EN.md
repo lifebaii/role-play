@@ -21,6 +21,8 @@ On the first visit, the following characters are imported into the browser's Ind
 | `v1.96万神的亚狄斯Lite•Preview` | First-generation bundled character |
 | `放开那个女巫` | First-generation bundled character |
 
+> The formerly bundled `春暖江南：清溪春信` was removed from the bundled list on 2026-12-31: new users no longer receive it automatically, while existing installations keep the local character, sessions and edits untouched — it can be used or deleted like any regular character.
+
 - Default characters load **in the background** after the chat page opens; the sidebar shows a loading note and offers a retry entry on failure. It also retries when the browser comes back online. Why: reading local sessions first makes startup faster, and a slow or offline network no longer blocks the whole page.
 - Bundled characters are auto-installed **only once**. If you delete one, refreshing will not bring it back; clearing site data resets the first-run initialization. Why: removed defaults should not keep reappearing.
 - Bundled cards are managed by **version (`since`) + revision (`revision`)**: new users receive newly added characters; existing users only upgrade bundled cards they have **not modified themselves**. Modified cards are never overwritten (the revision is simply recorded so the check is not repeated), and the user's local avatar is preserved.
@@ -188,7 +190,7 @@ When sending, the request is assembled locally (`src/utils/contextBuilder.ts`):
   - Chat history: current conversation as JSONL (re-importable) or TXT (reading only); import overwrites the current conversation.
   - Presets, worldbook, regex scripts: each tab exports/imports JSON separately, and the bottom action exports/imports all three as `user_data.json` (import replaces the corresponding lists).
   - Character cards: export PNG/JSON from the character edit dialog.
-  - There is **no** one-click whole-site backup/restore button in the current UI. Whole-archive helpers (`dataTransferService` / `storageService`) exist in the source but are not wired to the UI. Back up the items above separately.
+  - There is **no** one-click whole-site backup/restore button in the current UI. A whole-archive helper (`storageService`) exists in the source but is not wired to the UI. Back up the items above separately.
 - **Runtime modes**: this repository defaults to `VITE_BACKEND_ENABLED=false` (frontend-only). Backend-mode entry points exist in code (login, check-in, online characters, comments, likes, chat/user-data sync, built-in models, admin console) but require a companion backend and environment variables; the default build does not guarantee them. Frontend-only mode cannot securely share an API key or enforce server-side quotas; add a backend proxy if needed.
 
 ## Quick start
@@ -238,12 +240,13 @@ VITE_SHOW_AUTH_ENTRY=false
 
 ## Technology
 
-Vue 3 · TypeScript · Vite 5 · Tailwind CSS · Pinia · Vue Router (Hash) · IndexedDB · vite-plugin-pwa / Workbox · vue-i18n · marked + DOMPurify · vuedraggable / Sortable · sharp (build-time mobile avatars for bundled characters)
+Vue 3 · TypeScript · Vite 5 · Tailwind CSS · Pinia · Vue Router (Hash) · IndexedDB (native wrapper, no Dexie) · vite-plugin-pwa / Workbox · vue-i18n · marked + DOMPurify · vuedraggable · sharp (build-time mobile avatars for bundled characters)
 
 ## Recent improvements and rationale
 
 | Improvement | What changed | Why |
 |---|---|---|
+| Repository cleanup (2026-12-31) | Unbundled `春暖江南：清溪春信` (existing installs untouched); removed 8 zero-reference legacy stores and 4 zero-reference utils (~2600 dead lines); dropped unused deps dexie, sortablejs and the obsolete @types/dompurify; deleted unreferenced `docs/imgs/` screenshots | Dead code and stale deps mislead search and maintenance; keeps docs consistent with the actual bundled characters |
 | Multiple conversations | Multiple independent sessions per character with create/duplicate/rename/delete/clear/switch and legacy migration | One chat record cannot keep several storylines; branches/duplicates need isolated storage without message cross-talk |
 | Per-conversation models | Model/config saved per conversation; old conversations inherit once then pin | Different conversations often use different models; a global selection overwrote each other, and an old binding used to pin the selection back |
 | Per-session background generation | Replies and suggestions run independently, save back to their session, and mark unread | Switching should not interrupt generation or write A's reply into B |

@@ -70,20 +70,20 @@
 - `userData.ts`：全局 `role_play_user_data`（`presets`/`worldInfo`/`regexScripts`），提供启用的 computed、CRUD、JSON 导入导出（存储层）。
 - `composables/useModelValidation.ts`：管理单处「验证模型」的临时状态（`idle/testing/success/error`）、AbortController 与运行序号；再次验证、配置变更/重置或组件销毁时中止旧请求，过期结果不会覆盖新状态。核心验证请求在 `utils/llmClient.ts` 的 `verifyModel`。
 - `user.ts`：后端用户态（默认模式下 `user=null`，`isAnonymous=true`）；本地角色列表 `friendCharacters`（`getLocalFriends` + `sortFriendsByMeta`）、`loadDefaults()`（`initializeDefaultCharacters`）、`updateUserName`（本地称呼写入 `role_play_local_user_name`）、角色增删包装。`initialFriends` Promise 复用于聊天页等待角色列表就绪。
-- 其他 store（`themeStore`、`settingsStore`、`quickReplyStore`、`authorsNoteStore`、`contextTemplateStore`、`instructStore`、`groupChatStore`、`spriteStore`、`admin`）多为旧功能/后端遗留或部分未在默认聊天 UI 使用；改默认功能前先 grep 实际引用。
+- `admin` store：旧后端模式的管理员状态，仅 `views/admin/*` 与路由守卫使用；默认纯前端模式下不可达。
 
 ### 3.3 工具层（`src/utils/`）
 
 - `db.ts`：IndexedDB 封装。`open` 数据库 `SillyTavernDB`（`DB_VERSION=4`），object stores：`store`、`files`、`chats`、`backups`、`characters`；提供 `dbGet/dbSet/dbDelete`、`fileGet/fileSet`、`characterGet/characterSet`、`getAllKeys`、`getStorageUsage`；会话索引/消息读写（见 §4）；旧会话键迁移与角色 ID 变更迁移 `migrateChatSessionStorage`；只读搜索遍历 `getAllChatSessionsForSearch()`（不初始化/不补建会话）。
 - `localFriendStorage.ts`：本地角色管理。`local_friends_list` 存角色对象数组（解析后的数据 + `role_play.id`）；`friend_meta`（localStorage）存顺序/来源/共享标记；`characters` object store 存原始卡片文件 blob（JSON 或 PNG，编辑后重写为 PNG/JSON 保留嵌入数据）；`getLocalFriends`、`addLocalFriend`、`createLocalFriend`、`updateLocalFriendData`、`removeLocalFriend`、`importRawFile`、`exportCharacterFile`、`getCharacterSourceType`、`getFriendAvatar`、`saveCharacterImage`。注意：`removeLocalFriend` 目前不清理该角色聊天会话。
 - `characterImport.ts`：角色卡解析与导出——PNG 块读取（tEXt/zTXt/iTXt，base64/zlib）、`parseCharacterFromPng`、`normalizeCharacterData`（V2/V3/扁平字段归一化：`greeting→first_mes`、`world_info→character_book.entries`、`regex_scripts→extensions.regex_scripts`、纯 `#tag` creator_notes 提取标签）、`exportCharacterAsPng`（写 `chara_card_v2`/PNG）、`exportCharacterAsJson`、`writePngChunks`。
-- `defaultCharacters.ts` + `src/bundledCharacters.ts`：内置角色安装/更新。`bundledCharacters` 定义 `{ id, json, image, since, revision?, legacyHashes?, legacyRepairs? }`；localStorage 记录总初始化标记、版本、每张卡修订号与内容指纹；安装逐个记录进度、失败重试，不重新安装用户删除的卡；只升级未改动的内置卡（保留本地头像），只更新未聊天会话的开场白（`refreshUntouchedGreeting`），当前角色通过 `eventBus` `friend-data-updated` 刷新。改内置卡内容需同步评估指纹/修订逻辑。
+- `defaultCharacters.ts` + `src/bundledCharacters.ts`：内置角色安装/更新。`bundledCharacters` 定义 `{ id, json, image, since, revision?, legacyHashes?, legacyRepairs? }`；localStorage 记录总初始化标记、版本、每张卡修订号与内容指纹；安装逐个记录进度、失败重试，不重新安装用户删除的卡；只升级未改动的内置卡（保留本地头像），只更新未聊天会话的开场白（`refreshUntouchedGreeting`），当前角色通过 `eventBus` `friend-data-updated` 刷新。改内置卡内容需同步评估指纹/修订逻辑。从清单移除条目即“下架”：新用户不再安装，已安装用户的本地数据不受影响（各卡有独立安装标记）。`春暖江南：清溪春信` 已于 2026-12-31 下架。
 - `contextBuilder.ts`：`buildContext(options)` 组装 messages 与 temperature；`normalizeWorldInfo`、`processWorldInfo`（定义但当前未调用）、`compileRegexScripts`、`applyRegexScripts`。详细流程见 §5。
 - `llmClient.ts`：`streamChat(config, messages, options, signal)` 支持 `openai`（SSE `chat/completions`）、`anthropic`（`/v1/messages`，带 `anthropic-version`/`anthropic-dangerous-direct-browser-access`）、`kobold`（有实现但 UI 仅提供 OpenAI 兼容/Anthropic）；`chat()` 聚合响应；`fetchModelList()`（Anthropic 返回空，失败吞错返回空）；`normalizeOpenAIBaseUrl()`（裸域名补 https；仅根路径补 `/v1`；自定义路径/带凭据/无法识别域名保持原样）。`verifyModel(config, signal)` 发一次极小真实请求（`Hi`、`maxTokens:10`、15 秒超时、支持外部取消），返回 `{status, code, message, elapsedMs, httpStatus?}`；HTTP 错误通过 `APIError` 保留状态码，区分 401/403、404、429、5xx 等。`testConnection()` 是旧的兼容包装。`parseSSEStream` 支持 chunk 跨 JSON 拆分、CRLF/裸 `\r`、无空格 `data:`、尾行、`[DONE]` 与错误事件，并在提前 break 或取消时取消底层 reader/连接；OpenAI/Anthropic 协议同时兼容忽略 `stream:true` 直接返回 JSON 的网关。
 - `messageRenderer.ts`：`renderMessage`（Markdown/DOMPurify/CoT/正则/流式、HTML iframe 卡片、缓存上限 2000）；缓存按角色、内容、流式状态、正则脚本哈希区分；`cleanConfig` 为 DOMPurify 白名单。`regexUtils.ts` + `streamingRegexProcessor.ts` 负责正则编译、文本节点替换（跳过标签）、流式 1000ms 节流。
 - `chatSearch.ts`：`normalizeMessageText`、`loadSearchSessions`、`searchLoadedSessions`（只读、scope all/current、最多 120 条、大小写不敏感子串匹配）。
 - `theme.ts`、`backgroundService.ts`（IndexedDB `files` 下 `background_*`、`backgrounds_settings`）、`src/offline.ts`（SW 注册/更新状态机）、`backendMode.ts`、`config.ts` 等。
-- `api/index.ts`：后端 HTTP 封装，默认纯前端模式不应走到（被 guard 拦截）。`dataTransferService.ts`/`storageService.ts`/`chatBackupService.ts` 中的整包备份/恢复工具存在但当前界面未接入。
+- `api/index.ts`：后端 HTTP 封装，默认纯前端模式不应走到（被 guard 拦截）。`storageService.ts` 的 `migrateFromLocalStorage` 在应用启动时做旧 localStorage 数据迁移；其整包备份/恢复工具当前界面未接入。
 
 ### 3.4 其他
 
@@ -186,7 +186,7 @@
 | 世界书/预设 | `utils/contextBuilder.ts`、`stores/userData.ts`、`WorldInfoEditor.vue`/`PresetEditor.vue`、`UserDataSettingsModal.vue`、`CharacterForm.vue` |
 | 角色卡导入导出/内置角色 | `utils/characterImport.ts`、`utils/localFriendStorage.ts`、`utils/defaultCharacters.ts`、`bundledCharacters.ts`、`CharacterForm.vue`、`useCharacter.ts`、`ChatSidebar.vue` |
 | 搜索/滚动/分页 | `utils/chatSearch.ts`、`ChatSearchModal.vue`、`ChatMessages.vue`、`ChatView.handleSearchResultSelect`、`db.getAllChatSessionsForSearch` |
-| 主题/背景/语言/响应式 | `utils/theme.ts`、`stores/themeStore.ts`、`utils/backgroundService.ts`、`BackgroundSelectorModal.vue`、`locales/*`、`LanguageSelector.vue`、`style.css` |
+| 主题/背景/语言/响应式 | `utils/theme.ts`、`utils/backgroundService.ts`、`BackgroundSelectorModal.vue`、`locales/*`、`LanguageSelector.vue`、`style.css` |
 | PWA/离线/部署 | `vite.config.ts`、`src/offline.ts`、`main.ts` 末尾、`.github/workflows/static.yml` |
 | 移动端键盘/视口 | `src/main.ts`（视口与虚拟键盘）、`style.css`、`ChatMessages.vue`、`ChatSearchModal.vue`、`ChatInput.vue` |
 
@@ -198,8 +198,8 @@
 - **正则**：只在显示层应用，不改写发往模型的 Prompt；只支持 `g/i/m` flags；`minDepth/maxDepth` 未使用；`promptOnly` 仅用于从显示层排除脚本。`compileRegexScripts` 在 `contextBuilder.ts` 与 `regexUtils.ts` 各有一份实现，注意不要误改未用版本。
 - **上下文窗口**：无本地按 token/历史截断；`tokenCounter.truncateToTokenLimit` 未被使用；`chat.ts` 的 `config.chatMaxHistory` 分支实际为 undefined 不生效。统计 Token 为估算。
 - **模型**：UI 只暴露 OpenAI 兼容/Anthropic（Kobold 仅存于 `llmClient`）；Anthropic `fetchModelList` 返回空（但 `verifyModel` 支持其真实请求验证）；「验证模型」会真实消耗少量额度，不自动触发，且依赖模型服务允许浏览器跨域；模型配置默认全空，不要预置 Key/第三方服务。`useCustomModel` 线程约束见 §5.4。
-- **数据/备份**：`dataTransferService.ts`、`storageService.ts` 的整站/分类导入导出工具存在但未接入界面；界面可导出的是会话 JSONL/TXT、全局用户数据 JSON、角色卡 PNG/JSON。`removeLocalFriend` 不清理会话索引/消息。`src/api` 后端相关代码在默认模式被守卫/条件隐藏，不是默认可用功能。
-- **类型检查**：`npm run typecheck`（`vue-tsc --noEmit`）当前约有 373 个历史错误（截至 2026-12-30 复查；主要为 `chat.ts`、`api/index.ts`、`views/admin/*`、旧组件未使用变量等）；`npm run build` 通过且不运行 vue-tsc。新增代码不要增加错误，不要顺手大规模修复无关历史错误。
+- **数据/备份**：`storageService.ts` 除启动迁移外，其整站/分类导入导出工具未接入界面；界面可导出的是会话 JSONL/TXT、全局用户数据 JSON、角色卡 PNG/JSON。`removeLocalFriend` 不清理会话索引/消息。`src/api` 后端相关代码在默认模式被守卫/条件隐藏，不是默认可用功能。
+- **类型检查**：`npm run typecheck`（`vue-tsc --noEmit`）当前约有 360 个历史错误（截至 2026-12-31 复查；主要为 `chat.ts`、`api/index.ts`、`views/admin/*`、旧组件未使用变量等）；`npm run build` 通过且不运行 vue-tsc。新增代码不要增加错误，不要顺手大规模修复无关历史错误。
 - **测试**：无自动化测试；交付前至少跑 `npm run build`，对 UI 行为做实际验证。
 - **大文件**：`ChatView.vue`/`chat.ts`/`localFriendStorage.ts` 很大，修改时避免重复状态或破坏会话隔离、模型绑定、后台流、滚动/键盘等不变量。
 - **仓库卫生**：未跟踪的抓取页面、临时图片、空文件等不要提交；`docs/GIT_PUSH_AUTH.md` 是本机凭据说明（已 gitignore），不要提交。`public/` 下未被 `bundledCharacters.ts` 引用的文件不会自动被打包为内置角色，但会被 Vite 复制进本地 `dist/`，需注意清理。
